@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*)
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.14.1"
+version: "0.15.0"
 author: "flurdy"
 ---
 
@@ -326,7 +326,7 @@ This section has two shapes, chosen by comparing `working-copy.sh`'s `---TOPLEVE
 | `MARKER != none` **and** `TOPLEVEL == ROOT` | **Workspace root** — one table over every member (§4a below). §4b does not render separately. |
 | anything else (single repo, **or** cwd inside a member repo) | **Single repo** — the field table below, then §4b for the siblings. |
 
-`MARKER != none` alone is **not** enough to pick the workspace shape. `multirepo.sh` resolves the workspace from inside a member repo too (its sibling `.mgit.conf` child-directory step), so a member repo also reports `marker=mgit`. Only `TOPLEVEL == ROOT` means "sitting at the root". Inside a member repo the field table is the *most* load-bearing block on the page — it's the feature branch you're on — so never collapse it there.
+`MARKER != none` alone is **not** enough to pick the workspace shape. `multirepo.sh` resolves the workspace from inside a member repo too (its sibling `.mgit.conf` or `workspace.json` child-directory step), so a member repo also reports `marker=mgit` or `marker=workspace`. Only `TOPLEVEL == ROOT` means "sitting at the root". Inside a member repo the field table is the *most* load-bearing block on the page — it's the feature branch you're on — so never collapse it there.
 
 #### Mode: single repo (or inside a member repo)
 
@@ -442,13 +442,13 @@ These come from `working-copy.sh` and have no equivalent in the roll-up, so they
 
 **Only renders in single-repo mode** — i.e. when cwd is *inside a member repo*, where §4's field table covers your branch and this section covers the siblings. At the workspace root, §4a has already absorbed this table; do not render it twice.
 
-`working-copy.sh` (§4) inspects **only the cwd repo** (plus its own worktrees). In a multi-repo workspace — mgit services (`.mgit.conf`) or git submodules (`.gitmodules`) — that silently misses uncommitted/unpushed state in sibling service repos. This is the single biggest blind spot at session start: you orient on one repo and never notice that, say, `dispatch` was left with unpushed commits last night. Roll them up:
+`working-copy.sh` (§4) inspects **only the cwd repo** (plus its own worktrees). In a multi-repo workspace — mgit services (`.mgit.conf`), a `workspace.json` manifest, or git submodules (`.gitmodules`) — that silently misses uncommitted/unpushed state in sibling service repos. This is the single biggest blind spot at session start: you orient on one repo and never notice that, say, `dispatch` was left with unpushed commits last night. Roll them up:
 
 ```bash
 ~/.agents/skills/wrap-up/scripts/multirepo.sh
 ```
 
-It emits `---MARKER---` (`mgit` | `submodules` | `none`), `---ROOT---`, and `---REPOS---` lines:
+It emits `---MARKER---` (`mgit` | `workspace` | `submodules` | `none`), `---ROOT---`, and `---REPOS---` lines:
 `{name}|{branch}|{ahead}|{behind}|{upstream}|{modified}|{untracked}` (ahead/behind are `-` with no upstream; the root repo appears as its own row). Always run it — §4 needs its `---ROOT---` to pick a mode — and run it in parallel with `working-copy.sh`. It's the same roll-up `/wrap-up` §3b uses.
 
 - **`---MARKER---` is `none`** → single repo, no workspace; skip this whole section silently (§4 already covered it).
@@ -506,7 +506,7 @@ Each block is independent — a failure in one must not prevent the others from 
 - **No Jira MCP configured**: skip the Jira block, print `_Jira MCP not configured._`.
 - **gh not authenticated**: skip the PR block, print `_GitHub CLI not authenticated (run \`gh auth login\`)._`; the review-requests block renders its unavailable line.
 - **No beads in repo**: skip the Beads block, print `_No beads in this repo._`.
-- **Single repo (no `.mgit.conf`/`.gitmodules`)**: the §4b roll-up emits `MARKER=none` — skip that block silently; §4 already covers the one repo.
+- **Single repo (no `.mgit.conf`, `workspace.json` or `.gitmodules`)**: the §4b roll-up emits `MARKER=none` — skip that block silently; §4 already covers the one repo.
 - **`multirepo.sh` fails or emits no `---ROOT---`**: fall back to §4's single-repo field table. An unknown mode must degrade to the always-valid shape, never to a blank Working-copy block.
 
 ## Performance notes

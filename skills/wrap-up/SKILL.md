@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/wrap-up/scripts/header.sh:*), Bash(~/.agen
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.19.0"
+version: "0.20.0"
 author: "flurdy"
 ---
 
@@ -268,13 +268,13 @@ inside wrap-up. A commit author or tracker status does not establish session own
 
 ### 3b. 🗂️ Multi-repo roll-up
 
-The §3 probe only inspects the **cwd repo**. In a multi-repo workspace (mgit services or git submodules) that silently misses unpushed/uncommitted state in sibling repos — the single most common wrap-up blind spot. Run the roll-up:
+The §3 probe only inspects the **cwd repo**. In a multi-repo workspace (mgit services, a `workspace.json` manifest, or git submodules) that silently misses unpushed/uncommitted state in sibling repos — the single most common wrap-up blind spot. Run the roll-up:
 
 ```bash
 ~/.agents/skills/wrap-up/scripts/multirepo.sh
 ```
 
-It emits `---MARKER---` (`mgit` | `submodules` | `none`), `---ROOT---`, and `---REPOS---` lines:
+It emits `---MARKER---` (`mgit` | `workspace` | `submodules` | `none`), `---ROOT---`, and `---REPOS---` lines:
 `{name}|{branch}|{ahead}|{behind}|{upstream}|{modified}|{untracked}` (ahead/behind are `-` with no upstream; the root repo appears as its own row).
 
 - **`---MARKER---` is `none`** → single repo; skip this whole section silently (§3 already covered it).
