@@ -185,6 +185,11 @@ one independent `peer`. `consensus` continues to default to `extreme` at the ski
 `focused` provides local Claude + Codex with route quorum and provider consensus threshold 2. Local
 config may override it.
 
+`flash` is a user-configured fast, low-cost panel of three OpenRouter flash routes (Gemini, DeepSeek and
+GLM flash-latest) with route quorum 2 and provider consensus threshold 2; it is consensus-eligible and has no
+repository access. It is selected only by an explicit `--panel flash` ("flash quorum", `/ask-flash`).
+Missing or disabled configuration fails without falling back to another panel.
+
 A legacy profile with `models` remains valid and normalizes to enabled OpenRouter routes. Its route
 quorum defaults to `min(2, enabled routes)` and its provider consensus threshold defaults to the
 smaller of quorum and enabled unique providers.

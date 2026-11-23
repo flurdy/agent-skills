@@ -5,6 +5,7 @@ Shared slash-command templates for Pi and Claude Code, installed by `make apply`
 - [`/about`](about.md) — orient on an issue or Git item, or explain a named skill or prompt without running it
 - [`/ask-astra <question>`](ask-astra.md) — ask Codex Astra for a repository-grounded review or second opinion
 - [`/ask-claude <question>`](ask-claude.md) — ask Claude for a repository-grounded second opinion
+- [`/ask-flash <question>`](ask-flash.md) — ask the fast, low-cost OpenRouter flash quorum for a quick second opinion
 - [`/ask-fable <question>`](ask-fable.md) — ask Claude Fable for a repository-grounded second opinion
 - [`/ask-peer <question>`](ask-peer.md) — ask an independent peer for a repository-grounded second opinion
 - [`/ask-premium <question>`](ask-premium.md) — ask the premium multi-provider quorum for a second opinion

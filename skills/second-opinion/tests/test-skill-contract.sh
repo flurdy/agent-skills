@@ -37,6 +37,12 @@ for prompt in ask-quorum ask-premium; do
     fail "$prompt must select premium explicitly"
 done
 
+grep -Fq -- '--agent quorum --panel flash' "$ROOT/prompts/ask-flash.md" || \
+  fail "ask-flash must select flash explicitly"
+grep -Fq -- '"Flash quorum" means `--agent quorum --panel flash`' "$SKILL" || \
+  fail "missing flash quorum mapping"
+grep -Fq -- 'without selecting another panel' "$SKILL" || fail "missing flash no-fallback rule"
+
 PR_CONTRACT="$ROOT/skills/second-opinion/references/pr-evidence.md"
 for invariant in 'gh-pr-snapshot.py' 'reviewReady' 'headSha' 'baseSha' 'stateKey' 'nodeId' '--verify-only' '--expected-head' '--expected-base' '--expected-state-key' 'pwd -P' 'checkout.available' 'already matches' 'full collection' 'stale/unvalidated' 'partial' 'same sanitized packet' 'not OS-level isolation' 'Do not retry'; do
   grep -Fq -- "$invariant" "$PR_CONTRACT" || fail "missing immutable PR invariant: $invariant"

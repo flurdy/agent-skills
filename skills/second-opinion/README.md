@@ -87,6 +87,10 @@ Unqualified `quorum` requests and `/ask-quorum` default to the configured `premi
 local Claude-and-Codex built-in; a local profile may override it. Premium must be configured and is
 never silently replaced by focused. A plain "second opinion" still defaults to one independent
 `peer`; `consensus` still defaults to `extreme`.
+
+Say "flash quorum", use `/ask-flash`, or pass `--panel flash` for a fast, low-cost check across three
+OpenRouter flash routes (route quorum 2, three providers). Like premium, flash is user-configured:
+if it is missing or disabled the request fails without falling back to another panel.
 Direct `peer` remains dynamic and is not a panel route. Timeouts default to 10 minutes and can be set
 from 1 to 30 minutes with `--timeout <minutes>`.
 

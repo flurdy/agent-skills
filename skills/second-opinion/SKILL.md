@@ -146,9 +146,12 @@ Defaults and validation:
 
 For natural-language requests, "quorum" means `--agent quorum --panel premium` unless another panel
 is explicitly requested. "Focused quorum" and "focussed quorum" mean `--agent quorum --panel focused`.
+"Flash quorum" means `--agent quorum --panel flash`.
 A plain "second opinion" without a quorum or panel request remains `peer`; never widen it to a panel.
 Explicit flags take precedence. `/ask-quorum` uses premium; `/ask-premium` is its explicit equivalent.
+`/ask-flash` is the explicit equivalent of a flash quorum.
 If premium is missing, disabled, or unavailable, report that without silently selecting focused.
+If flash is missing, disabled, or unavailable, report that without selecting another panel.
 Panel selection never bypasses route availability, sanitization, or OpenRouter consent.
 
 If no mode is supplied, ask what to review. `consensus` must always be explicitly named; never infer
