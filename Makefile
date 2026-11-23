@@ -313,6 +313,7 @@ test-pr-status:
 	@python3 -B -m unittest discover -s skills/pr-status/tests -p 'test_pr_details.py'
 	@python3 -B -m unittest discover -s skills/pr-status/tests -p 'test_format_pr_tables.py'
 	@python3 -B -m unittest discover -s skills/pr-status/tests -p 'test_github_remote.py'
+	@python3 -B -m unittest discover -s skills/pr-status/tests -p 'test_pr_lists.py'
 
 test-review-requests:
 	@python3 -m unittest discover -s skills/pr-status/tests -p 'test_request_feedback.py'

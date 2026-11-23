@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*)
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.15.0"
+version: "0.15.1"
 author: "flurdy"
 ---
 
@@ -186,7 +186,7 @@ Otherwise, follow the `pr-status` skill's instructions as-is (see `~/.agents/ski
 
 1. List open PRs org-wide via `gh-pr-list-open.sh`
 2. List recently closed via `gh-pr-list-closed.sh`
-3. Fetch details via `gh-pr-details.sh` (grouped by owner/repo)
+3. Fetch details via `gh-pr-details.sh --host {host}` (grouped by host and owner/repo)
 4. Render the same tables
 
 Head this section `### 🔀 PRs` instead of pr-status's own headings.

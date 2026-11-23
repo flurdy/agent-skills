@@ -121,6 +121,11 @@ class LayoutTests(unittest.TestCase):
         out = render([open_pr(7433)], env=environment)
         self.assertIn("[#7433](https://ghe.example.com/acme/widgets/pull/7433)", out)
 
+    def test_links_use_the_row_host_when_present(self):
+        out = render([open_pr(7433, host="ghe.example.com"), open_pr(7434)])
+        self.assertIn("[#7433](https://ghe.example.com/acme/widgets/pull/7433)", out)
+        self.assertIn(f"[#7434]({URL.format(7434)})", out)
+
     def test_stacked_target_is_capped_with_marker_and_full_name_available(self):
         parent = "feat/ABC-101-restructure-the-document-upload-flow"
         out = render([open_pr(7437, base=parent, branch="feat/ABC-102-add-email-verification-error-states")])

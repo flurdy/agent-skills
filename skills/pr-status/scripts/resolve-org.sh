@@ -1,39 +1,33 @@
 #!/usr/bin/env bash
-# Shared GitHub-org resolution for the pr-status scripts. Source it, then call
-# `resolve_org "${1:-}"`.
+# Shared GitHub target resolution for the pr-status list scripts. Source it, then call
+# `resolve_targets "${1:-}"` for `host<TAB>org` lines and `local_repos` for
+# `host<TAB>owner/repo` lines.
 #
 # Resolution order (first hit wins):
-#   1. $PR_STATUS_ORG
-#   2. explicit argument
-#   3. origin remote of the cwd repo
-#   4. most common org across a multi-repo workspace's member repos
-#   5. nothing -> stderr message, non-zero exit
+#   1. $PR_STATUS_ORG, then an explicit argument -> that org on the default host
+#   2. every distinct host/org among the cwd repo's origin and the workspace members
+#   3. nothing -> stderr message, non-zero exit
 #
-# Step 4 exists because a multi-repo workspace root is often deliberately local-only
-# (personal tooling, nothing to push). There, step 3 yields an empty string and
-# `gh search prs --owner ""` exits 2 writing nothing to stdout or stderr — which the
-# caller cannot distinguish from "no open PRs". The member repos do have remotes, so
-# ask them instead.
+# Step 2 spans hosts: a workspace can mix github.com and GitHub Enterprise members, and
+# its root is often deliberately local-only with no remote of its own. Only hosts gh
+# already knows count (see github_remote.py); other remotes are skipped.
 #
-# Members need not agree: a workspace can mix orgs, and can hold repos on other hosts
-# entirely. Those remotes are skipped and the most common org wins.
-#
-# `workspace_repos` exposes the same walk as `org/repo` pairs so list scripts can query
-# member repos directly: `gh search prs` reads GitHub's search index, which can lag a
-# freshly opened PR by minutes, whereas `gh pr list --repo` is authoritative.
+# `local_repos` lets list scripts query member repos directly: `gh search prs` reads
+# GitHub's search index, which can lag a freshly opened PR by minutes, whereas
+# `gh pr list --repo` is authoritative.
 
-# Remotes on any other host are skipped. The default host is $GH_HOST when gh knows
-# it, else github.com; every gh call in these scripts follows the same default.
-repo_from_url() {   # $1 = remote URL; prints org/repo, or fails for other remotes
-  python3 "$(dirname "${BASH_SOURCE[0]}")/github_remote.py" "$1"
+GITHUB_REMOTE="$(dirname "${BASH_SOURCE[0]}")/github_remote.py"
+
+remote_target() {   # $1 = remote URL; prints host<TAB>owner/repo, or fails
+  python3 "$GITHUB_REMOTE" --with-host "$1"
 }
 
-org_from_url() {   # $1 = remote URL; prints the org, or fails for non-GitHub remotes
-  repo_from_url "$1" | sed 's#/.*##'
+default_host() {
+  python3 "$GITHUB_REMOTE" --default-host
 }
 
-workspace_repos() {   # prints org/repo per member repo that has a GitHub origin
-  local script root line name url repo section
+workspace_repos() {   # prints host<TAB>owner/repo per member repo with a GitHub origin
+  local script root line name url section
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../wrap-up/scripts" 2>/dev/null && pwd)/multirepo.sh"
   [ -x "$script" ] || return 1
   root=""
@@ -51,36 +45,31 @@ workspace_repos() {   # prints org/repo per member repo that has a GitHub origin
         name="${line%%|*}"
         url="$(git -C "$root/$name" remote get-url origin 2>/dev/null || true)"
         [ -n "$url" ] || continue
-        repo="$(repo_from_url "$url")" || continue
-        [ -n "$repo" ] && printf '%s\n' "$repo"
+        remote_target "$url" || true
         ;;
     esac
-  done < <("$script")
+  done < <("$script" --members-only)
 }
 
-workspace_orgs() {   # prints one org per member repo that has a GitHub origin
-  workspace_repos | sed 's#/.*##'
+local_repos() {   # cwd origin plus workspace members, host<TAB>owner/repo, unique
+  local url
+  {
+    url="$(git remote get-url origin 2>/dev/null || true)"
+    [ -n "$url" ] && remote_target "$url" || true
+    workspace_repos 2>/dev/null || true
+  } | sort -u
 }
 
-resolve_org() {   # $1 = optional explicit org
-  local url org
-  if [ -n "${PR_STATUS_ORG:-}" ]; then
-    printf '%s\n' "$PR_STATUS_ORG"; return 0
-  fi
-  if [ -n "${1:-}" ]; then
-    printf '%s\n' "$1"; return 0
-  fi
-
-  url="$(git remote get-url origin 2>/dev/null || true)"
-  if [ -n "$url" ] && org="$(org_from_url "$url")" && [ -n "$org" ]; then
-    printf '%s\n' "$org"; return 0
-  fi
-
-  org="$(workspace_orgs 2>/dev/null | sort | uniq -c | sort -rn | head -1 | awk '{print $2}')"
+resolve_targets() {   # $1 = optional explicit org; prints host<TAB>org
+  local org targets
+  org="${PR_STATUS_ORG:-${1:-}}"
   if [ -n "$org" ]; then
-    printf '%s\n' "$org"; return 0
+    printf '%s\t%s\n' "$(default_host)" "$org"; return 0
   fi
-
-  echo "$(basename "${0}"): cannot resolve a GitHub org — the cwd repo has no GitHub origin remote and no workspace member supplied one. Pass the org as an argument or set \$PR_STATUS_ORG." >&2
+  targets="$(local_repos | sed 's#/.*##' | sort -u)"
+  if [ -n "$targets" ]; then
+    printf '%s\n' "$targets"; return 0
+  fi
+  echo "$(basename "${0}"): cannot resolve a GitHub org — neither the cwd repo nor any workspace member has an origin on a GitHub host gh knows. Pass the org as an argument or set \$PR_STATUS_ORG." >&2
   return 1
 }

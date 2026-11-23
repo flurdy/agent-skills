@@ -8,7 +8,7 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/watch-telemetry/scripts/wat
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.4.0"
+version: "1.4.1"
 author: "flurdy"
 ---
 
@@ -212,11 +212,11 @@ Re-run open-PR discovery every tick:
 ~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh
 ```
 
-Group results by owner/repository. Fetch the normalized schema-v1 inventory using one call per `owner/repo` group,
+Group results by host and owner/repository. Fetch the normalized schema-v1 inventory using one call per `host` + `owner/repo` group,
 even when multiple repositories are present:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-feedback.py {owner} {repo} {number1} {number2} ... --compact
+~/.agents/skills/pr-status/scripts/gh-pr-feedback.py --host {host} {owner} {repo} {number1} {number2} ... --compact
 ```
 
 The `recordFormat: compact` envelope retains completeness/errors/caps and body-free records:

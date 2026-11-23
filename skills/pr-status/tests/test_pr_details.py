@@ -89,7 +89,7 @@ class DetailsCollectorTests(unittest.TestCase):
             "GH_TEST_JQ": JQ,
         }
 
-    def collect(self, *pulls, behind=None, compare_response=None, compare_exit=0):
+    def collect(self, *pulls, behind=None, compare_response=None, compare_exit=0, host=None):
         response = {"data": {"repository": {f"pr{p['number']}": p for p in pulls}}}
         if compare_response is None:
             compare_response = {"data": {"repository": {
@@ -99,7 +99,8 @@ class DetailsCollectorTests(unittest.TestCase):
         if not isinstance(compare_response, str):
             compare_response = json.dumps(compare_response)
         result = subprocess.run(
-            [str(DETAILS), "acme", "widgets", *(str(p["number"]) for p in pulls)],
+            [str(DETAILS), *(["--host", host] if host else []), "acme", "widgets",
+             *(str(p["number"]) for p in pulls)],
             cwd=self.work, env=self.env | {
                 "GH_TEST_RESPONSE": json.dumps(response),
                 "GH_TEST_COMPARE_RESPONSE": compare_response,
@@ -117,6 +118,17 @@ class DetailsCollectorTests(unittest.TestCase):
 
     def query(self, call=0):
         return next(value for value in self.calls()[call] if value.startswith("query="))
+
+    def test_host_flag_targets_every_call_at_that_host(self):
+        self.collect(pull_request(1), behind={1: 0}, host="ghe.example.com")
+        self.assertEqual(len(self.calls()), 2)
+        for call in self.calls():
+            self.assertEqual(call[:3], ["api", "--hostname", "ghe.example.com"])
+
+    def test_without_host_flag_gh_picks_its_default_host(self):
+        self.collect(pull_request(1), behind={1: 0})
+        for call in self.calls():
+            self.assertNotIn("--hostname", call)
 
     def test_query_reads_exact_connection_total_not_a_capped_page(self):
         self.collect(pull_request(1))
@@ -292,7 +304,7 @@ class RenderingContractTests(unittest.TestCase):
     def test_reviewer_suggestion_requires_known_zero(self):
         self.assertIn(
             "| → 🔕 0 awaiting review with no requests | "
-            "`gh pr edit {n} --repo {owner}/{repo} --add-reviewer <handle>` |",
+            "`gh pr edit {n} --repo {host}/{owner}/{repo} --add-reviewer <handle>` |",
             self.text,
         )
         self.assert_phrases(

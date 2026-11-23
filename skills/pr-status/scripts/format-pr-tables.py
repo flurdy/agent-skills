@@ -165,7 +165,7 @@ def lgtm(row):
 
 
 def url(row):
-    host = default_github_host()
+    host = row.get("host") or default_github_host()
     return f"https://{host}/{row.get('owner')}/{row.get('repo')}/pull/{row.get('number')}"
 
 

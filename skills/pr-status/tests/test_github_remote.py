@@ -123,6 +123,39 @@ class GitHubRemoteTest(unittest.TestCase):
                     self.assertEqual(code, completed.returncode)
                     self.assertEqual("acme/widgets\n" if code == 0 else "", completed.stdout)
 
+    def test_cli_with_host_prints_host_and_repository_for_any_known_host(self) -> None:
+        script = Path(__file__).parents[1] / "scripts" / "github_remote.py"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "hosts.yml").write_text(f"{ENTERPRISE}:\n    user: someone\n")
+            environment = {**os.environ, "GH_CONFIG_DIR": directory}
+            environment.pop("GH_HOST", None)
+            cases = (
+                ("git@github.com:acme/widgets.git", 0, "github.com\tacme/widgets\n"),
+                (f"git@{ENTERPRISE}:acme/widgets.git", 0, f"{ENTERPRISE}\tacme/widgets\n"),
+                ("git@unknown.example:acme/widgets.git", 1, ""),
+            )
+            for remote, code, output in cases:
+                with self.subTest(remote=remote):
+                    completed = subprocess.run(
+                        [sys.executable, str(script), "--with-host", remote],
+                        env=environment, capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(code, completed.returncode)
+                    self.assertEqual(output, completed.stdout)
+
+    def test_cli_default_host_prints_the_resolved_default(self) -> None:
+        script = Path(__file__).parents[1] / "scripts" / "github_remote.py"
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "hosts.yml").write_text(f"{ENTERPRISE}:\n    user: someone\n")
+            base = {**os.environ, "GH_CONFIG_DIR": directory}
+            base.pop("GH_HOST", None)
+            for environment, expected in ((base, "github.com"), ({**base, "GH_HOST": ENTERPRISE}, ENTERPRISE)):
+                completed = subprocess.run(
+                    [sys.executable, str(script), "--default-host"],
+                    env=environment, capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(f"{expected}\n", completed.stdout)
+
     def test_missing_hosts_file_falls_back_to_github_com(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(

@@ -36,7 +36,7 @@ for invariant in \
     'gh-pr-list-open.sh' \
     'gh-pr-feedback.py' \
     'gh-pr-feedback.py OWNER REPO PR_NUMBER' \
-    'gh-pr-feedback.py {owner} {repo} {number1} {number2} ... --compact' \
+    'gh-pr-feedback.py --host {host} {owner} {repo} {number1} {number2} ... --compact' \
     '`recordFormat: compact`' \
     '--if-fingerprint FINGERPRINT' \
     'A fingerprint is a' \
@@ -57,7 +57,7 @@ for invariant in \
     'gh-pr-checkout.py OWNER/REPO HEAD_SHA' \
     'The helper alone may enumerate registered workspace members and Git worktrees.' \
     'Never run ad-hoc shell/workspace probes' \
-    'one call per `owner/repo` group' \
+    'one call per `host` + `owner/repo` group' \
     '`repository`, PR number, and `identity`' \
     '`updateKey`' \
     '`stateKey`' \

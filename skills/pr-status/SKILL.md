@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), B
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.21.0"
+version: "1.22.0"
 author: "flurdy"
 ---
 
@@ -13,7 +13,7 @@ author: "flurdy"
 
 Show enriched status for all open PRs created by you across your GitHub org: CI checks, approvals, unresolved review threads, and linked Jira discussion. Also shows recently closed PRs.
 
-The GitHub org is auto-detected from the current repo's `origin` remote, falling back to the most common org across a multi-repo workspace's member repos when the cwd repo has no GitHub remote of its own (a workspace root is often deliberately local-only). Override via the `PR_STATUS_ORG` env var or a first positional argument. When nothing resolves the scripts exit non-zero with an explanatory message rather than returning an empty list. Open PRs come from the org-wide search index unioned with a direct `gh pr list` sweep of the cwd repo and workspace members, so a PR opened seconds ago is listed even before the index catches up.
+The targets are every distinct host/org among the current repo's `origin` and a multi-repo workspace's member repos, so one run spans github.com and any GitHub Enterprise host gh knows (a workspace root is often deliberately local-only and contributes nothing). Override via the `PR_STATUS_ORG` env var or a first positional argument, which names one org on the default host. When nothing resolves the scripts exit non-zero with an explanatory message rather than returning an empty list. Open PRs come from the org-wide search index unioned with a direct `gh pr list` sweep of the cwd repo and workspace members, so a PR opened seconds ago is listed even before the index catches up.
 
 **The output of this skill is the rendered dashboard** (steps 3–6). Fetching without rendering is not a valid run.
 
@@ -69,13 +69,13 @@ Re-run the fetch scripts and `date` on every invocation, even seconds after the 
 
 ### 1. Fetch
 
-Open PRs (org-wide), one JSON object per line `{number, title, owner, repo}`:
+Open PRs (org-wide, every target host), one JSON object per line `{host, number, title, owner, repo}`:
 
 ```bash
 ~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh
 ```
 
-Recently closed PRs (3-day lookback, 4 on Tuesdays; optional second arg overrides), one JSON object per line `{number, title, owner, repo, closedAt}`:
+Recently closed PRs (3-day lookback, 4 on Tuesdays; optional second arg overrides), one JSON object per line `{host, number, title, owner, repo, closedAt, merged}`:
 
 ```bash
 ~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh
@@ -83,10 +83,10 @@ Recently closed PRs (3-day lookback, 4 on Tuesdays; optional second arg override
 
 ### 2. Fetch PR details
 
-Group the PRs (open and closed) by `owner/repo`; one batch GraphQL call per group:
+Group the PRs (open and closed) by `host` + `owner/repo`; one batch GraphQL call per group:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-details.sh {owner} {repo} {number1} {number2} ...
+~/.agents/skills/pr-status/scripts/gh-pr-details.sh --host {host} {owner} {repo} {number1} {number2} ...
 ```
 
 Output is a JSON array, one object per PR:
@@ -137,10 +137,10 @@ The fallbacks also lack `behindBy`; treat it as unknown.
 
 ### 2b. Fetch the normalized feedback inventory
 
-For each `owner/repo` group of open PRs, make one bounded read-only inventory call:
+For each `host` + `owner/repo` group of open PRs, make one bounded read-only inventory call:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-feedback.py {owner} {repo} {number1} {number2} ...
+~/.agents/skills/pr-status/scripts/gh-pr-feedback.py --host {host} {owner} {repo} {number1} {number2} ...
 ```
 
 The schema-v1 JSON envelope contains `records`, `partial`, `errors`, and explicit caps. Records
@@ -235,7 +235,7 @@ JSON
 ```
 
 `now` is the UTC instant from `date -u +%Y-%m-%dT%H:%M:%SZ`; relative times are computed from it.
-Each row is the `gh-pr-details.sh` object plus `owner`, `repo` and `title` from the list scripts
+Each row is the `gh-pr-details.sh` object plus `host`, `owner`, `repo` and `title` from the list scripts
 (`closedAt` for closed rows) and a `jira` summary: `{total, author, created}` from step 3, `null`
 when the PR has no ticket or zero comments, `{"error": true}` when the lookup failed. Keep rows in
 list order. The formatter needs Python 3.10+ only; invalid JSON exits nonzero with a message, so
@@ -262,7 +262,7 @@ contract below, which is also the reason the output is portable across harnesses
 | PR | Repo | Ticket | Jira 💬 | Title | Status | CI | Ready | Wait | Closed |
 |----|------|--------|---------|-------|--------|----|-------|------|--------|
 
-- **PR**: plain `#123`; the link `[#123](https://{host}/{owner}/{repo}/pull/123)` (default host) goes on the `Links:` line
+- **PR**: plain `#123`; the link `[#123](https://{host}/{owner}/{repo}/pull/123)` goes on the `Links:` line; `{host}` is the row's `host`, else the default host
 - **Repo**: repository name
 - **Ticket**: Jira ID matched by `/[A-Z]+-\d+/` against the PR title, or `—`
 - **Status**: 🔀 merged / 🚫 closed unmerged — emoji only
@@ -334,7 +334,7 @@ Fire on transitions, not standing state: on the first check of a session list th
 | → 🚀 LGTM (newly mergeable) | `/ready-to-merge {n}` |
 | new or materially edited feedback candidate, or → 👎 changes requested | `/review-comments {n}` |
 | → ⏪ (fell behind its base) | `/rebase main` (on that PR's branch); stacked: `/rebase parent {base}` |
-| → 🔕 0 awaiting review with no requests | `gh pr edit {n} --repo {owner}/{repo} --add-reviewer <handle>` |
+| → 🔕 0 awaiting review with no requests | `gh pr edit {n} --repo {host}/{owner}/{repo} --add-reviewer <handle>` |
 
 Fire the reviewer suggestion only for a known zero: a PR enters that state when it leaves draft with
 no requests, or its last outstanding request is withdrawn or answered without approval. 🔔 N means

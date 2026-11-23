@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# Usage: gh-pr-details.sh <owner> <repo> <number> [<number>...]
+# Usage: gh-pr-details.sh [--host <host>] <owner> <repo> <number> [<number>...]
+# --host targets that GitHub host (a list row's `host`); without it gh uses its default host.
 # Fetches all PR status data in one GraphQL call, then each open same-repository PR's
 # behind count against its actual base in a second batched call. Requires gh and jq.
 # Outputs a JSON array, one object per PR. An unavailable behind count stays null.
 set -euo pipefail
+
+HOST_ARGS=()
+if [[ ${1:-} == --host ]]; then
+  HOST_ARGS=(--hostname "$2")
+  shift 2
+fi
 
 OWNER="$1"
 REPO="$2"
@@ -52,7 +59,7 @@ QUERY="query(\$owner: String!, \$repo: String!) {
   }
 }"
 
-ROWS=$(gh api graphql \
+ROWS=$(gh api "${HOST_ARGS[@]}" graphql \
   -f query="$QUERY" \
   -f owner="$OWNER" \
   -f repo="$REPO" \
@@ -95,7 +102,7 @@ if [[ -n $COMPARE_ALIASES ]]; then
   }
 }"
   # Partial GraphQL errors (e.g. a deleted head branch) still return the resolved counts.
-  if ! RESPONSE=$(gh api graphql -f query="$COMPARE_QUERY" -f owner="$OWNER" -f repo="$REPO" \
+  if ! RESPONSE=$(gh api "${HOST_ARGS[@]}" graphql -f query="$COMPARE_QUERY" -f owner="$OWNER" -f repo="$REPO" \
       "${COMPARE_ARGS[@]}" 2>/dev/null); then
     echo "gh-pr-details: some behind counts are unavailable; they are null" >&2
   fi

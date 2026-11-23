@@ -142,13 +142,27 @@ def github_repository(
 
 
 def main(argv: list[str]) -> int:
-    """Print owner/repo for one remote on the default host; exit 1 for any other remote."""
-    if len(argv) != 1:
-        print("usage: github_remote.py REMOTE_URL", file=sys.stderr)
-        return 2
+    """CLI for shell helpers.
+
+    REMOTE_URL               owner/repo for a remote on the default host; exit 1 otherwise
+    --with-host REMOTE_URL   host<TAB>owner/repo for a remote on any host gh knows
+    --default-host           the default host
+    """
     hosts = known_github_hosts()
-    remote = github_remote(argv[0], hosts)
-    if remote is None or remote.host != default_github_host(hosts=hosts):
+    if argv == ["--default-host"]:
+        print(default_github_host(hosts=hosts))
+        return 0
+    any_host = len(argv) == 2 and argv[0] == "--with-host"
+    if not any_host and (len(argv) != 1 or argv[0].startswith("--")):
+        print("usage: github_remote.py [--with-host] REMOTE_URL | --default-host", file=sys.stderr)
+        return 2
+    remote = github_remote(argv[-1], hosts)
+    if remote is None:
+        return 1
+    if any_host:
+        print(f"{remote.host}\t{remote.repository}")
+        return 0
+    if remote.host != default_github_host(hosts=hosts):
         return 1
     print(remote.repository)
     return 0
