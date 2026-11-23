@@ -59,6 +59,23 @@ class RequestFeedbackTest(unittest.TestCase):
         self.assertFalse(run.call_args.kwargs.get("shell", False))
         self.assertLessEqual(run.call_args.kwargs["timeout"], 120)
 
+    def test_collect_routes_host_qualified_keys_to_their_host(self):
+        key = "ghe.example.com/acme/widgets#42"
+        record = {**self.record}
+        with mock.patch.object(self.module, "run_collector",
+                               return_value=self.collector_result([record])) as run:
+            result = self.module.collect_feedback({"keys": [key], "previous": {}})
+        argv = run.call_args.args[0]
+        self.assertEqual(["acme", "widgets", "42"], argv[2:5])
+        self.assertEqual(["--host", "ghe.example.com"], argv[argv.index("--host"):argv.index("--host") + 2])
+        self.assertEqual([key], list(result["summaries"]))
+        self.assertTrue(result["summaries"][key]["complete"])
+
+    def test_collect_plain_keys_use_the_default_host(self):
+        with mock.patch.object(self.module, "run_collector", return_value=self.collector_result()) as run:
+            self.module.collect_feedback({"keys": ["acme/widgets#42"], "previous": {}})
+        self.assertNotIn("--host", run.call_args.args[0])
+
     def test_collect_groups_prs_and_does_not_reannounce_unchanged_feedback(self):
         previous = self.reduce([self.record])["state"]
         payload = {"keys": ["acme/widgets#42", "acme/widgets#43", "acme/other#1"], "previous": previous}

@@ -672,6 +672,108 @@ class QueueTransitionTest(unittest.TestCase):
         self.assertEqual(1, len(reset["queue"]))
 
 
+ENTERPRISE = "ghe.example.com"
+
+
+def single_page(repository: str, number: int) -> dict[Any, dict[str, Any]]:
+    return {(repository, None): {
+        "nodes": [{"repository": repository, "number": number}],
+        "pageInfo": {"hasNextPage": False, "endCursor": None},
+    }}
+
+
+class MultiHostTest(unittest.TestCase):
+    def clients(self) -> dict[str, FakeClient]:
+        return {
+            "github.com": FakeClient(
+                pages=single_page("acme/widgets", 1),
+                snapshots={"acme/widgets#1": snapshot("acme/widgets", 1)},
+            ),
+            ENTERPRISE: FakeClient(
+                pages=single_page("corp/gadgets", 2),
+                snapshots={"corp/gadgets#2": snapshot("corp/gadgets", 2)},
+            ),
+        }
+
+    def collect(self, scopes: dict[str, set[str]], state: dict[str, Any] | None = None,
+                clients: dict[str, FakeClient] | None = None) -> dict[str, Any]:
+        clients = clients or self.clients()
+        with mock.patch.object(QUEUE, "GhClient", side_effect=lambda **kw: clients[kw["host"]]):
+            return QUEUE.collect_hosts(
+                scopes, state, mode="normal", limits=QUEUE.QueueLimits(),
+                deadline=QUEUE.monotonic() + 30, max_output_bytes=1_000_000, scope_errors=[],
+            )
+
+    def test_requests_from_every_host_merge_with_their_host(self) -> None:
+        result = self.collect({"github.com": {"acme/widgets"}, ENTERPRISE: {"corp/gadgets"}})
+        self.assertEqual("complete", result["status"])
+        self.assertEqual(
+            [(ENTERPRISE, "corp/gadgets"), ("github.com", "acme/widgets")],
+            sorted((item["host"], item["repository"]) for item in result["requests"]),
+        )
+        self.assertEqual({"github.com", ENTERPRISE}, set(result["state"]["hosts"]))
+        self.assertEqual(
+            ["acme/widgets", f"{ENTERPRISE}/corp/gadgets"], result["scope"]["repositories"]
+        )
+
+    def test_enterprise_rows_carry_host_qualified_keys_in_every_mode(self) -> None:
+        for scopes in ({ENTERPRISE: {"corp/gadgets"}},
+                       {"github.com": {"acme/widgets"}, ENTERPRISE: {"corp/gadgets"}}):
+            with self.subTest(hosts=sorted(scopes)):
+                result = self.collect(scopes)
+                keys = {item["host"]: item["key"] for item in result["requests"]}
+                self.assertEqual(f"{ENTERPRISE}/corp/gadgets#2", keys[ENTERPRISE])
+                self.assertEqual("acme/widgets#1", keys.get("github.com", "acme/widgets#1"))
+                self.assertIn(f"{ENTERPRISE}/corp/gadgets", result["scope"]["repositories"])
+
+    def test_single_host_keeps_the_plain_state_shape(self) -> None:
+        result = self.collect({ENTERPRISE: {"corp/gadgets"}})
+        self.assertNotIn("hosts", result["state"])
+        self.assertEqual("ivar", result["state"]["viewerLogin"])
+        self.assertEqual([ENTERPRISE], [item["host"] for item in result["requests"]])
+
+    def test_returned_multi_host_state_feeds_each_host_its_own_slice(self) -> None:
+        scopes = {"github.com": {"acme/widgets"}, ENTERPRISE: {"corp/gadgets"}}
+        first = self.collect(scopes)
+        second = self.collect(scopes, first["state"])
+        self.assertEqual("complete", second["status"])
+        self.assertEqual([], second["transitions"])
+        for host, entries in (("github.com", 1), (ENTERPRISE, 1)):
+            self.assertEqual(entries, len(second["state"]["hosts"][host]["entries"]))
+
+    def test_one_failing_host_is_partial_and_qualified(self) -> None:
+        clients = self.clients()
+        clients[ENTERPRISE].failures = {"corp/gadgets"}
+        result = self.collect(
+            {"github.com": {"acme/widgets"}, ENTERPRISE: {"corp/gadgets"}}, clients=clients
+        )
+        self.assertEqual("partial", result["status"])
+        self.assertEqual([f"{ENTERPRISE}/corp/gadgets"], result["failedRepositories"])
+        self.assertTrue(any(error.get("host") == ENTERPRISE for error in result["errors"]))
+
+    def test_mark_triaged_finds_the_owning_host(self) -> None:
+        result = self.collect({"github.com": {"acme/widgets"}, ENTERPRISE: {"corp/gadgets"}})
+        key = next(item["workKey"] for item in result["requests"] if item["host"] == ENTERPRISE)
+        updated = QUEUE.mark_triaged(result["state"], [key])
+        self.assertEqual(key, updated["hosts"][ENTERPRISE]["entries"][0]["triagedWorkKey"])
+        self.assertNotIn("triagedWorkKey", updated["hosts"]["github.com"]["entries"][0])
+        with self.assertRaises(ValueError):
+            QUEUE.mark_triaged(result["state"], ["missing"])
+
+    def test_host_scopes_skip_hosts_without_workspace_repositories(self) -> None:
+        def scope(timeout: float, host: str | None = None, allow_empty: bool = False) -> set[str]:
+            if host == "broken.example.com":
+                raise QUEUE.CollectionError("scope failed")
+            return {"corp/gadgets"} if host == ENTERPRISE else set()
+
+        with mock.patch.object(QUEUE, "known_github_hosts",
+                               return_value=frozenset({"github.com", ENTERPRISE, "broken.example.com"})), \
+                mock.patch.object(QUEUE, "resolve_repository_scope", side_effect=scope):
+            scopes, errors = QUEUE.resolve_host_scopes(10.0)
+        self.assertEqual({ENTERPRISE: {"corp/gadgets"}}, scopes)
+        self.assertEqual(["broken.example.com"], [error["host"] for error in errors])
+
+
 class CommandContractTest(unittest.TestCase):
     def test_mark_triaged_cli_updates_only_returned_session_state(self) -> None:
         initial = QUEUE.reduce_queue(

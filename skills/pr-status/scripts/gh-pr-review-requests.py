@@ -19,6 +19,9 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from github_remote import DEFAULT_HOST, known_github_hosts  # noqa: E402
+
 SCHEMA_VERSION = 2
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_OUTPUT_BYTES = 4_000_000
@@ -633,6 +636,21 @@ def dashboard_requests(
 
 
 def mark_triaged(state: dict[str, Any], displayed_work_keys: list[str]) -> dict[str, Any]:
+    hosts = state.get("hosts")
+    if isinstance(hosts, dict):
+        updated = copy.deepcopy(state)
+        for key in displayed_work_keys:
+            owner = next(
+                (
+                    host for host, host_state in hosts.items()
+                    if any(entry.get("workKey") == key for entry in host_state.get("entries", []))
+                ),
+                None,
+            )
+            if owner is None:
+                raise ValueError("work key is not present in review-request state")
+            updated["hosts"][owner] = mark_triaged(updated["hosts"][owner], [key])
+        return updated
     validate_state(state, str(state.get("viewerLogin", "")))
     updated = copy.deepcopy(state)
     entries = {entry.get("workKey"): entry for entry in updated["entries"]}
@@ -656,9 +674,11 @@ class GhClient:
     def __init__(
         self,
         *,
+        host: str | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
     ) -> None:
+        self.host_args = ["--hostname", host] if host else []
         self.deadline = monotonic() + max(0.1, timeout)
         self.max_output_bytes = max(1_000, max_output_bytes)
         self._viewer_login: str | None = None
@@ -671,7 +691,7 @@ class GhClient:
         environment.update({"GH_PAGER": "cat", "PAGER": "cat", "NO_COLOR": "1"})
         try:
             completed = subprocess.run(
-                ["gh", "api", *arguments],
+                ["gh", "api", *self.host_args, *arguments],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -1372,13 +1392,15 @@ def collect_queue(
     return reduced
 
 
-def resolve_repository_scope(timeout: float) -> set[str]:
+def resolve_repository_scope(
+    timeout: float, host: str | None = None, allow_empty: bool = False
+) -> set[str]:
     helper = Path(__file__).with_name("gh-pr-checkout.py")
     environment = os.environ.copy()
     environment.update({"GIT_PAGER": "cat", "PAGER": "cat", "NO_COLOR": "1"})
     try:
         completed = subprocess.run(
-            [str(helper), "--scope", "--timeout", str(timeout)],
+            [str(helper), "--scope", *(["--host", host] if host else []), "--timeout", str(timeout)],
             check=False,
             capture_output=True,
             text=True,
@@ -1394,6 +1416,8 @@ def resolve_repository_scope(timeout: float) -> set[str]:
     except json.JSONDecodeError as error:
         raise CollectionError("repository scope discovery returned invalid JSON") from error
     repositories = result.get("repositories")
+    if allow_empty and repositories == [] and not result.get("errors"):
+        return set()
     if (
         completed.returncode != 0
         or result.get("status") != "verified"
@@ -1410,6 +1434,152 @@ def resolve_repository_scope(timeout: float) -> set[str]:
         split_repository(repository)
         scope.add(repository)
     return scope
+
+
+def resolve_host_scopes(timeout: float) -> tuple[dict[str, set[str]], list[dict[str, Any]]]:
+    """Workspace repositories per GitHub host gh knows; hosts without any are skipped."""
+    deadline = monotonic() + max(0.1, timeout)
+    scopes: dict[str, set[str]] = {}
+    errors: list[dict[str, Any]] = []
+    for host in sorted(known_github_hosts()):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            errors.append({"source": "scope", "host": host, "kind": "unavailable",
+                           "message": "repository scope discovery deadline exceeded"})
+            continue
+        try:
+            repositories = resolve_repository_scope(remaining, host, allow_empty=True)
+        except CollectionError as error:
+            errors.append({"source": "scope", "host": host, "kind": "unavailable",
+                           "message": str(error)})
+            continue
+        if repositories:
+            scopes[host] = repositories
+    if not scopes:
+        raise CollectionError(errors[0]["message"] if errors else "repository scope was unavailable")
+    return scopes, errors
+
+
+def qualified(host: str, repository: str) -> str:
+    return repository if host == DEFAULT_HOST else f"{host}/{repository}"
+
+
+def qualify_result(result: dict[str, Any], host: str) -> None:
+    """Tag a host's envelope so rows, keys and scope stay unambiguous across hosts."""
+    for field in ("queue", "requests", "transitions"):
+        for item in result.get(field) or []:
+            item["host"] = host
+            if "repository" in item and "number" in item:
+                item["key"] = f"{qualified(host, item['repository'])}#{item['number']}"
+    result["errors"] = [{**error, "host": host} for error in result.get("errors") or []]
+    result["failedRepositories"] = sorted(
+        qualified(host, repository) for repository in result.get("failedRepositories") or []
+    )
+    scope = result.setdefault("scope", {"kind": "current-workspace"})
+    scope["repositories"] = sorted(
+        qualified(host, repository) for repository in scope.get("repositories") or []
+    )
+
+
+def state_for_host(
+    state: dict[str, Any] | None, host: str, repositories: set[str], multi_host: bool
+) -> dict[str, Any] | None:
+    if state is None:
+        return None
+    hosts = state.get("hosts")
+    if isinstance(hosts, dict):
+        return hosts.get(host)
+    if not multi_host:
+        return state
+    # A plain single-host state belongs to whichever host serves its repositories.
+    scope = {repository.casefold() for repository in repositories}
+    entries = state.get("entries") if isinstance(state.get("entries"), list) else []
+    owns = any(
+        isinstance(entry, dict) and str(entry.get("repository", "")).casefold() in scope
+        for entry in entries
+    )
+    return state if owns else None
+
+
+def collect_hosts(
+    scopes: dict[str, set[str]],
+    state: dict[str, Any] | None,
+    *,
+    mode: str,
+    limits: QueueLimits,
+    deadline: float,
+    max_output_bytes: int,
+    scope_errors: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Collect each host with its own viewer and state, then merge the envelopes."""
+    multi_host = len(scopes) > 1
+    results = {}
+    for host in sorted(scopes):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise CollectionError("GitHub collection deadline exceeded")
+        result = collect_queue(
+            GhClient(host=host, timeout=remaining, max_output_bytes=max_output_bytes),
+            repositories=scopes[host],
+            previous_state=state_for_host(state, host, scopes[host], multi_host),
+            mode=mode,
+            limits=limits,
+        )
+        qualify_result(result, host)
+        results[host] = result
+
+    if not multi_host:
+        (result,) = results.values()
+        if scope_errors:
+            result["errors"] = scope_errors + result["errors"]
+            if result["status"] == "complete":
+                result["status"] = "partial"
+        return result
+
+    statuses = {result["status"] for result in results.values()}
+    logins = {host: result.get("viewerLogin") for host, result in results.items()}
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "status": (
+            "failed" if statuses == {"failed"}
+            else "complete" if statuses == {"complete"} and not scope_errors
+            else "partial"
+        ),
+        "mode": mode,
+        "viewerLogin": next(iter(set(logins.values()))) if len(set(logins.values())) == 1 else None,
+        "viewerLogins": logins,
+        "queue": [item for result in results.values() for item in result.get("queue") or []],
+        "requests": sorted(
+            (item for result in results.values() for item in result.get("requests") or []),
+            key=lambda item: (
+                (item.get("requestEvent") or {}).get("createdAt") or "~",
+                item["repository"].casefold(), item["number"],
+            ),
+        ),
+        "transitions": [
+            item for result in results.values() for item in result.get("transitions") or []
+        ],
+        "errors": scope_errors + [
+            error for result in results.values() for error in result.get("errors") or []
+        ],
+        "failedRepositories": sorted(
+            repository for result in results.values()
+            for repository in result.get("failedRepositories") or []
+        ),
+        "limits": limits.as_dict(),
+        "scope": {
+            "kind": "current-workspace",
+            "hosts": sorted(results),
+            "repositories": sorted(
+                repository for result in results.values()
+                for repository in result["scope"]["repositories"]
+            ),
+        },
+        "state": {
+            "schemaVersion": SCHEMA_VERSION,
+            "hosts": {host: result["state"] for host, result in results.items()},
+        },
+    }
 
 
 def parse_state(arguments: argparse.Namespace) -> dict[str, Any] | None:
@@ -1471,21 +1641,17 @@ def main(argv: list[str]) -> int:
             }
         else:
             deadline = monotonic() + max(0.1, arguments.timeout)
-            repositories = resolve_repository_scope(
+            scopes, scope_errors = resolve_host_scopes(
                 min(15.0, max(0.1, deadline - monotonic()))
             )
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise CollectionError("GitHub collection deadline exceeded")
-            result = collect_queue(
-                GhClient(
-                    timeout=remaining,
-                    max_output_bytes=arguments.max_output_bytes,
-                ),
-                repositories=repositories,
-                previous_state=state,
+            result = collect_hosts(
+                scopes,
+                state,
                 mode=mode,
                 limits=limits,
+                deadline=deadline,
+                max_output_bytes=arguments.max_output_bytes,
+                scope_errors=scope_errors,
             )
     except CollectionError as error:
         retained = state or empty_state("")

@@ -128,10 +128,15 @@ def collect_feedback(payload: dict, deadline: datetime | None = None) -> dict:
         raise ValueError("duplicate request scope")
     if deadline is not None and deadline.utcoffset() is None:
         raise ValueError("deadline must include a timezone")
+    # Keys are owner/repo#N on the default host, or host/owner/repo#N on any other host.
     groups: dict[str, list[int]] = {}
     for key in keys:
-        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)#([1-9][0-9]{0,9})", key)
-        if not match or match[1].split("/")[1] in {".", ".."} or int(match[2]) > 2_147_483_647:
+        match = re.fullmatch(
+            r"((?:[a-z0-9][a-z0-9.-]*\.[a-z0-9-]+/)?[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)"
+            r"#([1-9][0-9]{0,9})",
+            key,
+        )
+        if not match or match[1].split("/")[-1] in {".", ".."} or int(match[2]) > 2_147_483_647:
             raise ValueError("invalid qualified request key")
         groups.setdefault(match[1], []).append(int(match[2]))
     collector = Path(__file__).resolve().parents[2] / "pr-status/scripts/gh-pr-feedback.py"
@@ -142,10 +147,11 @@ def collect_feedback(payload: dict, deadline: datetime | None = None) -> dict:
         if timeout <= 0:
             failure = "deadline"
         else:
-            owner, repo = repository.split("/")
+            *host, owner, repo = repository.split("/")
             try:
                 completed = run_collector(
                     [sys.executable, str(collector), owner, repo, *map(str, numbers),
+                     *(["--host", host[0]] if host else []),
                      "--body-limit", "200", "--max-source-items", "100", "--max-records-per-pr", "500"],
                     timeout=timeout,
                 )
@@ -155,13 +161,18 @@ def collect_feedback(payload: dict, deadline: datetime | None = None) -> dict:
                     raise ValueError("collector output exceeded byte limit")
                 inventory = json.loads(completed.stdout)
                 if (not isinstance(inventory, dict) or inventory.get("schemaVersion") != 1
-                        or inventory.get("repository") != repository
+                        or inventory.get("repository") != f"{owner}/{repo}"
                         or inventory.get("pullRequests") != numbers
                         or not isinstance(inventory.get("partial"), bool)
                         or not isinstance(inventory.get("errors"), list)
                         or not isinstance(inventory.get("records"), list)
                         or "recordFormat" in inventory):
                     raise ValueError("invalid full feedback inventory")
+                if host:
+                    inventory["repository"] = repository
+                    for record in inventory["records"]:
+                        if isinstance(record, dict):
+                            record["repository"] = repository
                 reduce_feedback({"keys": [f"{repository}#{n}" for n in numbers], "inventories": [inventory]})
                 inventories.append(inventory)
             except subprocess.TimeoutExpired:

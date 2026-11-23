@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.2.1"
+version: "1.3.0"
 author: "flurdy"
 ---
 
@@ -98,7 +98,10 @@ Omit the state flag/heredoc on the first run. Choose a quoted delimiter absent f
 use stdin rather than putting large state in argv. Bound timeout to the lesser of 60 seconds and
 remaining watch time. The collector owns current/workspace discovery, timeout, pagination,
 identity validation, and caps. No ad-hoc shell probes or global fallback. Require schemaVersion 2
-and `scope.kind: current-workspace`; reject any row outside `scope.repositories`.
+and `scope.kind: current-workspace`; reject any row whose `key` repository is outside
+`scope.repositories`. Discovery spans every GitHub host gh knows: rows, keys and scope entries from a
+non-github.com host are host-qualified (`host/owner/repo#123`) and rows carry `host`. Several hosts
+return per-host collector state under `state.hosts`; retain it verbatim like any other state.
 Retain complete/partial results in the pending display batch. On failed collection preserve prior
 state but label all retained data stale; never report zero requests as a successful observation.
 
@@ -124,7 +127,8 @@ python3 ~/.agents/skills/pr-review-requests/scripts/request-feedback.py --collec
 REQUEST_FEEDBACK
 ```
 
-Omit `--deadline` for one-shot dashboards. Substitute collector-qualified request keys and exact
+Omit `--deadline` for one-shot dashboards. Substitute collector-qualified request keys (each row's
+`key`, host-qualified off github.com) and exact
 prior feedback state (empty only for a fresh baseline). Use a quoted delimiter absent from the JSON.
 Do not include fetched `inventories`, bodies, or gists in the command. Do not call `gh-pr-feedback.py`
 separately or copy its output into a reducer invocation. The installed helper groups PRs by repository,
