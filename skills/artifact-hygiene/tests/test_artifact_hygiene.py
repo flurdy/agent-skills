@@ -2123,6 +2123,27 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
         self.assertEqual([(i["detector"], i["location"]["line"]) for i in findings], [("pii.name", 2)])
 
+    def test_name_detector_ignores_contact_verb_headings(self) -> None:
+        helper = load_helper_module()
+
+        def pii_lines(text: bytes) -> list[int]:
+            findings = helper.detect_non_secret(
+                text,
+                source="branch-history",
+                path="notes.txt",
+                deadline=helper.monotonic() + 5,
+                coverage=helper.Coverage("branch-history"),
+            )
+            return [i["location"]["line"] for i in findings if i["detector"] == "pii.name"]
+
+        headings = (
+            b"Email Administration.\nContact Support\nCall Stack\nEmail Settings\n"
+            b"Message Queue\nContact Customer Support\nping Stack-Trace\n"
+        )
+        self.assertEqual(pii_lines(headings), [])
+        requests = b"ask Jane Doe\nEmail @handle\nAsk Jane Doe about it\ncall Jane Support\n"
+        self.assertEqual(pii_lines(requests), [1, 2, 3, 4])
+
     def test_audit_skill_paths_are_exempt_from_non_secret_detectors(self) -> None:
         helper = load_helper_module()
         coverage = helper.Coverage("branch-history")

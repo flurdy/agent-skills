@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/artifact-hygiene/scripts/artifact_hygiene.
 model-tier: economy
 model: sonnet
 effort: high
-version: "0.7.0"
+version: "0.7.1"
 author: "flurdy"
 ---
 
@@ -61,7 +61,9 @@ AI attribution trailers or boilerplate, and scanner-suppression controls without
 The `custom-detectors` coverage source proves every built-in non-secret detector still matches its
 private canary. Missing detector coverage produces a partial result, never a clean result. Personal-name
 detection is advisory and contextual: it detects direct requests to contact a named person or handle, not
-capitalized technical phrases. Expected `Co-authored-by:` and `Signed-off-by:` trailers are excluded from
+capitalized technical phrases. A fixed built-in list of common non-name nouns (for example `Support`,
+`Settings`, `Stack`) keeps headings such as `Contact Support` or `Call Stack` from matching; it has no
+clone-local override. Expected `Co-authored-by:` and `Signed-off-by:` trailers are excluded from
 personal-data findings. Bead-reference, personal-data, and AI-attribution detectors scan unpublished history only—commit
 messages and added patch lines—rather than re-reporting content already published on the base branch. Bead references and
 personal-data matches in dependency lockfiles are ignored, as are email addresses under reserved example domains.

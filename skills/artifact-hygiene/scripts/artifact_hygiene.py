@@ -129,6 +129,23 @@ class CustomDetector:
     confidence: str = "high"
 
 
+# Common nouns that follow a contact verb in headings and UI labels, such as
+# "Contact Support" or "Call Stack". They are never read as a personal name, so keep
+# out words that are also plausible surnames.
+NON_NAME_WORDS = (
+    b"account", b"accounts", b"address", b"admin", b"administration", b"administrator",
+    b"body", b"broker", b"bus", b"center", b"centre", b"chain", b"customer", b"desk",
+    b"details", b"feedback", b"form", b"format", b"graph", b"help", b"history", b"info",
+    b"information", b"list", b"log", b"logs", b"notes", b"preferences", b"queue",
+    b"request", b"requests", b"sales", b"server", b"service", b"services", b"settings",
+    b"site", b"stack", b"status", b"subject", b"support", b"team", b"template",
+    b"templates", b"trace", b"type", b"updates",
+)
+NAME_WORD = (
+    rb"(?!(?i:" + b"|".join(NON_NAME_WORDS) + rb")(?![A-Za-z]))"
+    rb"[A-Z][a-z]{2,63}(?:[-'][A-Z][a-z]{2,63})?"
+)
+
 CUSTOM_DETECTORS = (
     CustomDetector(
         category="session-link",
@@ -166,9 +183,10 @@ CUSTOM_DETECTORS = (
             rb"(?i:\b(?:ask|contact|email|message|ping|call|tell|"
             rb"check[ \t]+with|follow[ \t]+up[ \t]+with|talk[ \t]+to)[ \t]+)"
             rb"(?:@[A-Za-z0-9_][A-Za-z0-9_.-]{1,63}|"
-            rb"[A-Z][a-z]{2,63}(?:[-'][A-Z][a-z]{2,63})?"
-            rb"(?:[ \t]+[A-Z][a-z]{2,63}(?:[-'][A-Z][a-z]{2,63})?)?)"
-            rb"(?![A-Za-z0-9_])"
+            + NAME_WORD
+            + rb"(?:[ \t]+"
+            + NAME_WORD
+            + rb")?)(?![A-Za-z0-9_])"
         ),
         canary=b"ask " + b"Canary Person",
     ),
