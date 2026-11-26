@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(bd -C
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.30.0"
+version: "1.30.1"
 author: "flurdy"
 ---
 
@@ -429,8 +429,9 @@ queue-based format appears earlier in the conversation. **Reproduce the successf
 tool's returned Markdown verbatim in the final answer.** It is the finished report, not
 input for another summary. Do not summarize, reorder, drop columns or rows, recompute
 counts, add empty sections, or reconstruct it from tool details. Do not run a second
-ordinary listing to replace it. The native tool also publishes this rule in its prompt
-guidelines. If the helper is unavailable, reproduce the portable `next-bd --safe` report
+ordinary listing to replace it. In interactive Pi, the tool result also displays the
+full report with tool output collapsed, independently of the assistant reply.
+If the helper is unavailable, reproduce the portable `next-bd --safe` report
 unchanged instead; do not invent observations.
 
 The helper's compact Markdown is the familiar **Ready to review** ranked table,

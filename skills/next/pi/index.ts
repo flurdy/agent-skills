@@ -1,5 +1,6 @@
 import { Type } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getMarkdownTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Markdown, Text } from "@earendil-works/pi-tui";
 import { inspectCandidates, renderSafeList } from "./lease-selection.ts";
 
 type Observer = (roots: string[], options: { timeoutMs: number; signal: AbortSignal }) => Promise<unknown[]>;
@@ -25,6 +26,13 @@ export function registerNextSafe(pi: ExtensionAPI, loadObserver: () => Promise<O
 			const details = { ...result, sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd };
 			const text = params.action === "list" ? renderSafeList(result) : JSON.stringify(details);
 			return { content: [{ type: "text", text }], details };
+		},
+		renderResult(result, { isPartial }, theme, { args, isError }) {
+			const text = result.content.map(item => item.type === "text" ? item.text : "").join("\n");
+			if (args.action === "list" && !isPartial && !isError) {
+				return new Markdown(text, 0, 0, getMarkdownTheme());
+			}
+			return new Text(theme.fg("toolOutput", text), 0, 0);
 		},
 	});
 }

@@ -132,12 +132,12 @@ session ID, diagnostics and an explicit coverage statement. Each row retains per
 observations and separate same-store `tracker_overlap` IDs with `shared_services`. No names/labels imply
 scope, liveness, or authorization.
 
-List tool content is the finished Markdown report: reproduce it verbatim, without
-summarizing, changing columns, reordering rows or recomputing counts. The skill and native
-tool prompt guidelines both state this rule so stale conversation formats do not take
-precedence. This guides model behavior; it is not deterministic enforcement of its final
-prose. Explicit verbatim prompting was confirmed in an attended user trial; ordinary
-`/next safe` output after this guidance change still needs a live-session check.
+List tool content is the finished Markdown report. Pi's interactive tool result renders
+that same report in full, even with tool output collapsed and no report in the assistant
+reply. This uses Pi's Markdown component, not a second report formatter. The existing
+verbatim-output rule still applies to assistant replies; do not summarize, change columns,
+reorder rows or recompute counts. RPC and other non-interactive consumers still receive the
+same tool content and details. Recheck and tool errors display as plain text.
 
 Tool details retain those machine queues,
 source declarations and per-root observations. Each row also carries its original packet
@@ -178,11 +178,12 @@ lease based on advisory output. No helper action creates, updates or closes Bead
   production selection code imports only the public observer. This proves self-exclusion,
   a foreign-holder race and independent nested roots, not a live user-session installation.
 - Add `NEXT_TEST_PI_PACKAGE_DIR=/absolute/installed/pi-package` to run the optional
-  host-loader registration/schema and same-process warm-reload tests against that exact
-  installed Pi distribution. These cover a new helper export and the old `.mjs` migration
-  through a nested user wrapper, using the production helper and an isolated collector.
-  Pi 1.1.0 is verified; re-run this opt-in gate for loader upgrades rather than assuming
-  all Pi/Jiti versions share cache behavior. Node 22.19+ supports the direct `.ts` imports
+  host-loader registration/schema, collapsed tool display and same-process warm-reload
+  tests against that exact installed Pi distribution. These cover a new helper export and
+  the old `.mjs` migration through a nested user wrapper, and a rendered list with no
+  assistant transcription, using the production helper and an isolated collector.
+  Re-run this opt-in gate for loader upgrades rather than assuming all Pi/Jiti versions
+  share cache behavior. Node 22.19+ supports the direct `.ts` imports
   used by the portable optional test harness; Jiti may create ordinary temporary caches.
 - `make validate-skills` and `make doctor`: authoring and installed-link checks.
 

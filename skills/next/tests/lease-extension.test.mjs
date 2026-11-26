@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import test from 'node:test';
 
 const host = process.env.NEXT_TEST_PI_PACKAGE_DIR;
@@ -76,10 +77,13 @@ for (const legacyMjs of [false, true]) test(`warm Pi reload refreshes production
   }
 });
 
-test('Pi list returns the compact table but recheck retains exact machine eligibility', {
-  skip: !host && 'set NEXT_TEST_PI_PACKAGE_DIR for native tool content coverage',
+test('Pi shows the complete list with tool output collapsed and keeps recheck JSON', {
+  skip: !host && 'set NEXT_TEST_PI_PACKAGE_DIR for native tool display coverage',
 }, async () => {
   const { loadExtensions } = await import(pathToFileURL(resolve(host, 'dist/core/extensions/loader.js')).href);
+  const { ToolExecutionComponent } = await import(pathToFileURL(resolve(host, 'dist/modes/interactive/components/tool-execution.js')).href);
+  const { initTheme } = await import(pathToFileURL(resolve(host, 'dist/modes/interactive/theme/theme.js')).href);
+  initTheme('dark');
   const loaded = await loadExtensions([fileURLToPath(new URL('../pi/index.ts', import.meta.url))], process.cwd());
   assert.deepEqual(loaded.errors, []);
   const tool = loaded.extensions[0].tools.get('next_safe').definition;
@@ -92,12 +96,29 @@ test('Pi list returns the compact table but recheck retains exact machine eligib
     await writeFile(join(cwd, 'bin', 'bd'), `#!/usr/bin/env node\nimport {appendFileSync} from 'node:fs';\nappendFileSync(${JSON.stringify(join(cwd, 'calls'))},process.argv.slice(2).join(' ')+'\\n');\nconsole.log(JSON.stringify(process.argv.includes('--ready') ? [{id:'review-me',title:'Review me',priority:2,issue_type:'task',labels:[],created_at:'2026-01-01'}] : []));\n`, { mode: 0o755 });
     process.env.PATH = `${join(cwd, 'bin')}:${previousPath ?? ''}`;
     const ctx = { cwd, sessionManager: { getSessionId: () => 'display-fixture' } };
-    const list = await tool.execute('list-fixture', { action: 'list' }, undefined, undefined, ctx);
+    const listArgs = { action: 'list' };
+    const list = await tool.execute('list-fixture', listArgs, undefined, undefined, ctx);
     assert.match(list.content[0].text, /## Ready to review \(1 beads\)/);
     assert.match(list.content[0].text, /\| 1 \| review-me .*\| unknown \|/);
     assert.doesNotMatch(list.content[0].text, /## Unknown|Eligible under observed/);
     assert.equal(list.details.unknown[0].selector, 'local:review-me');
-    const recheck = await tool.execute('recheck-fixture', { action: 'recheck', selector: 'local:review-me' }, undefined, undefined, ctx);
+    const display = (args, output) => {
+      const row = new ToolExecutionComponent('next_safe', 'fixture', args, {}, tool, { requestRender() {} }, cwd);
+      row.updateResult(output);
+      return stripVTControlCharacters(row.render(120).join('\n'));
+    };
+    const collapsed = display(listArgs, list);
+    assert.match(collapsed, /Ready to review/);
+    assert.match(collapsed, /Lease check.*│/);
+    assert.match(collapsed, /│\s+1\s+│\s+review-me\s+│.*unknown\s+│/);
+    assert.match(collapsed, /Numbers are for review, not safe claims/);
+    assert.doesNotMatch(collapsed, /more lines/);
+    const failure = { content: [{ type: 'text', text: '## List failed' }], isError: true };
+    assert.match(display(listArgs, failure), /## List failed/);
+
+    const recheckArgs = { action: 'recheck', selector: 'local:review-me' };
+    const recheck = await tool.execute('recheck-fixture', recheckArgs, undefined, undefined, ctx);
+    assert.match(display(recheckArgs, recheck), /"unknown":\[\{/);
     const result = JSON.parse(recheck.content[0].text);
     assert.deepEqual(result.eligible, []);
     assert.equal(result.unknown[0].selector, 'local:review-me');
