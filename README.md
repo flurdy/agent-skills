@@ -127,6 +127,7 @@ layout and commands.
 ## Documentation
 
 - [Skills catalog](skills/README.md) — available workflows and descriptions
+- [Ticket workflow](docs/workflow.md) — which skills to run, in order, per ticket
 - [Installation and configuration](docs/installation.md) — destinations, prompts,
   private layers, migrations, and cleanup
 - [Contributing](CONTRIBUTING.md) — authoring skills and agents, metadata,

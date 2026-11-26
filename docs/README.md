@@ -3,6 +3,8 @@
 This directory contains public user and contributor guidance that is not owned by an
 individual skill or agent.
 
+- [`workflow.md`](workflow.md) — which skills to run, in order, from an assigned ticket
+  to a merged PR.
 - [`installation.md`](installation.md) — installation destinations, prompt setup,
   private overlays, migration, and cleanup.
 - [`skill-effectiveness-pilot.md`](skill-effectiveness-pilot.md) — reproducible,
