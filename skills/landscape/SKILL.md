@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*)
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.15.2"
+version: "0.15.3"
 author: "flurdy"
 ---
 
@@ -76,7 +76,7 @@ Separate blocks, rendered from broadest context to most immediate. Order matters
 1. **📋 Jira** — tickets assigned to you, not Done (with sprint and latest discussion)
 2. **🔀 PRs** — org-wide open PRs, recently closed, unresolved threads
    - **👀 Review requests** — open PRs requesting your review in this repo and registered workspace repos (full mode only)
-3. **🎯 Beads** — in-progress and top ready beads in this repo (skipped if `bd` not installed)
+3. **🎯 Beads** — in-progress and top ready beads, owner-qualified across every store at a workspace root, otherwise this repo's store; unreadable stores are named (skipped if `bd` not installed)
 4. **📍 Working copy** — current branch and uncommitted/unpushed work; at a multi-repo workspace root this becomes one per-repo table over every member instead, since the root's own branch is never where the work is
 5. **Next** — single-sentence suggestion for the most load-bearing action
 
@@ -244,31 +244,62 @@ Run the `beads.sh` helper. It probes for `bd`, checks for `.beads/` in the repo,
 ~/.agents/skills/landscape/scripts/beads.sh
 ```
 
+The helper reads no store itself: it trims `next-bd --safe-json`, so store ownership, ranking,
+ready-row machine filtering and source diagnostics follow [`/next`'s collection contract](../next/SKILL.md#implementation).
+At a validated workspace root that covers the root and every registered store; elsewhere, the
+local store. It needs `next-bd` and its runtimes (Bash, Python 3.10+, Git, jq, `bd`); without
+them this block alone reports unavailable. It never falls back to a raw `bd` listing.
+
 Output sections (delimited by `---<NAME>---`):
-- `---STATUS---` — `OK`, `NO_BD` (bd not installed), or `NO_BEADS_IN_REPO` (no `.beads/` here)
-- `---IN-PROGRESS---` — output of `bd list --status=in_progress` (only if `STATUS=OK`)
-- `---READY---` — JSON array from `next-bd --json` (or plain text from `bd list --ready` fallback) (only if `STATUS=OK`)
+- `---STATUS---` — `OK`, `NO_BD` (bd not installed), `NO_BEADS_IN_REPO` (no `.beads/` here), or
+  `UNAVAILABLE` (the collector failed; one `---ERROR---` line follows and nothing else)
+
+Only when `STATUS=OK`:
+- `---WORKSPACE---` — `true` when rows span workspace stores, else `false`
+- `---UNAVAILABLE---` — one `{repository}|{reason or recovery hint}` line per unreadable store
+  (split on the first `|`); empty when every store was read
+- `---DIAGNOSTICS---` — the collector's source diagnostics, one per line
+- `---IN-PROGRESS---` — one JSON object per line: `selector`, `id`, `priority`, `issue_type`,
+  `labels`, `title`, `parent`, plus `repository` in workspace mode
+- `---READY---` — the same shape plus `rank`, in `next-bd` ranked order
 
 If `STATUS` is `NO_BD`, render `_Beads not installed — skipping._` and skip this block only.
 If `STATUS` is `NO_BEADS_IN_REPO`, render `_No beads in this repo._` and skip this block only.
+If `STATUS` is `UNAVAILABLE`, or the output is malformed, render `_Beads unavailable: {error}._`
+and skip this block only; never show it as no beads or no ready work.
 Continue to Working copy; a missing tracker must not end orientation.
 Otherwise render the tables below.
+
+#### Unavailable stores
+
+When `---UNAVAILABLE---` has lines, lead the block with them. Healthy stores still render
+below; a store is listed completely or not at all:
+
+```markdown
+⚠️ **Beads store unavailable ({count})** — its work is not listed below; this is not an empty backlog.
+- **{repository}** — {reason or recovery hint}
+```
+
+Reproduce a recovery hint as text only: never start a server or run its command from landscape.
 
 #### In-progress beads
 
 ```markdown
 **In progress ({count})**
-| ID | Pri | Type | Labels | Title |
-|----|-----|------|--------|-------|
+| Repo | ID | Pri | Type | Labels | Title |
+|------|----|-----|------|--------|-------|
 ```
 
+- **Repo** is the row's `repository`. Include the column only when `WORKSPACE` is `true`; a
+  local store omits it. Never infer an owner from an ID prefix or the cwd.
 - Include a **Labels** column. Show `—` if none.
-- If no in-progress beads: show `_No in-progress beads._`
+- If no in-progress beads: show `_No in-progress beads._`, or `_No in-progress beads in the
+  stores that could be read._` when a store is unavailable.
 - These are tracker claims; session activity and ownership are unverified, not implied by status.
 
 #### Ready beads — sorted by sprint
 
-The `---READY---` section is a JSON array (from `next-bd --json`). Each item has `id`, `title`, `priority`, `issue_type`, and `rank`.
+The `---READY---` section holds one JSON object per line, already ranked by `next-bd`. Each has `id`, `title`, `priority`, `issue_type`, `selector` and `rank`, plus `repository` in workspace mode.
 
 **Step 1 — Extract Jira keys.** For each bead, scan `title` for the first match of `[A-Z]+-\d+`. If no match, the bead has no Jira link.
 
@@ -292,17 +323,18 @@ For each ticket's `sprint` array, pick the **active** sprint (first with `state=
 
 ```markdown
 **Ready ({shown} of {total})**
-| # | ID | Pri | Type | Jira | Sprint | Status | Title |
-|---|----|-----|------|------|--------|--------|-------|
+| # | Repo | ID | Pri | Type | Jira | Sprint | Status | Title |
+|---|------|----|-----|------|------|--------|--------|-------|
 ```
 
 - `#` is display order, not a selectable `/next` index (the rows were sprint-sorted).
-  To start a task, suggest `/next <owner-qualified selector>`, never claim it from landscape.
+  To start a task, suggest `/next <selector>` using the row's own `selector`, never claim it from landscape.
+- **Repo**: as in the in-progress table, workspace mode only.
 - `Jira` column: markdown link `[KEY](https://yourorg.atlassian.net/browse/KEY)`. Show `—` if no Jira key.
 - `Sprint` column: number + state suffix only (`31 (active)`, `32 (future)`) — strip the project prefix from sprint names like `"PROJ Sprint 31"`. Show `—` if no sprint or no Jira.
 - `Status` column: Jira status. Show `—` if no Jira.
-- If no ready beads at all: `_No ready beads. Run /triage to add work._`
-- If the `---READY---` section is not valid JSON (fallback plain text): render it as-is, capped at 5 lines.
+- If no ready beads at all: `_No ready beads. Run /triage to add work._` When a store is
+  unavailable, say `_Ready work unknown: the unavailable stores above were not read._` instead.
 - If the Jira call fails: render the table without Jira/Sprint/Status columns; add a footnote `_Jira unavailable._`
 
 ### 4. 📍 Working copy
@@ -487,6 +519,8 @@ Once those "finish / unblock" actions are clear, the suggestion becomes a **pick
   (show its owning repository and ID); tracker status is not permission to take it over.
 - If nothing decisive above but a recent live handoff exists (`current_repo_recent_live > 0`) → **lead with the handoff and name the fallback in one sentence**, e.g. `Resume {slug} (last session's thread) via /handoffs — or /next safe for fresh work.` A warm thread beats a cold start, but the user keeps the choice.
 - If no live handoff and nothing in progress but ready beads exist → suggest `/next`.
+- If nothing above applies and Beads or one of its stores was unavailable → suggest resolving that
+  gap (name the store); do not conclude there is no work.
 - Otherwise → suggest `/triage` or pulling a Jira ticket.
 
 Format as one line:
@@ -506,6 +540,8 @@ Each block is independent — a failure in one must not prevent the others from 
 - **No Jira MCP configured**: skip the Jira block, print `_Jira MCP not configured._`.
 - **gh not authenticated**: skip the PR block, print `_GitHub CLI not authenticated (run \`gh auth login\`)._`; the review-requests block renders its unavailable line.
 - **No beads in repo**: skip the Beads block, print `_No beads in this repo._`.
+- **Beads collector fails** (`STATUS=UNAVAILABLE`): skip the Beads block, print `_Beads unavailable: {error}._`.
+- **A Beads store is unreadable**: name it above the tables and keep the rows from readable stores.
 - **Single repo (no `.mgit.conf`, `workspace.json` or `.gitmodules`)**: the §4b roll-up emits `MARKER=none` — skip that block silently; §4 already covers the one repo.
 - **`multirepo.sh` fails or emits no `---ROOT---`**: fall back to §4's single-repo field table. An unknown mode must degrade to the always-valid shape, never to a blank Working-copy block.
 
