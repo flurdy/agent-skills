@@ -26,7 +26,7 @@ See [installation and configuration](../docs/installation.md#prompt-templates) f
 
 ## Explain a skill or prompt
 
-- `/about skill next` explains when to use the `next` skill and what it can do.
+- `/about skill next` explains when to use `next` and shows its declared skill metadata. Routing hints do not identify the active model.
 - `/about prompt plain` explains what the `plain` prompt accepts and returns.
 
 Use the exact name without a slash. The explicit `skill` and `prompt` forms read the matching

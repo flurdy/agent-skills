@@ -22,6 +22,19 @@ class PromptCatalogTests(unittest.TestCase):
         self.assertIn("`/about skill next`", docs)
         self.assertIn("`/about prompt plain`", docs)
 
+    def test_about_reports_declared_metadata_only_for_skills(self):
+        text = " ".join((PROMPTS / "about.md").read_text().split())
+        explanation = text.split("Otherwise, tell me about the arguments.", 1)[0]
+        for boundary in (
+            "For `skill <name>` only", "**Declared metadata**", "`model-tier`", "`model`",
+            "`effort`", "`version`", "`author`", "explicitly set in the matched file's YAML frontmatter",
+            "Omit unset fields unless their absence matters", "`not declared`", "No metadata declared",
+            "Do not infer values", "declared routing hints, not evidence of the effective runtime model",
+            "Do not resolve the hints or inspect runtime settings", "Do not add a metadata line for `prompt <name>`",
+        ):
+            with self.subTest(boundary=boundary):
+                self.assertIn(boundary, explanation)
+
     def test_about_preserves_ordinary_orientation(self):
         text = (PROMPTS / "about.md").read_text()
         for phrase in (
