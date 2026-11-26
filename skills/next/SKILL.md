@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(bd -C
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.29.0"
+version: "1.30.0"
 author: "flurdy"
 ---
 
@@ -71,7 +71,7 @@ never drop `--readonly`, loop, repair, sync or claim a bead as part of recovery.
    - At a valid project-workspace root, collect the root and every registered repository
      with a usable Beads store
    - Exclude `in_progress` beads as tracker claims; session activity remains unverified
-   - In default/list mode, show complete in-progress, blocked, and deferred tables before the
+   - In default/list mode, show this machine's in-progress, blocked, and deferred tables before the
      ranked ready table, including repository identity in workspace mode (for awareness, not selection)
 
 2. **Rank by Suitability**
@@ -129,14 +129,6 @@ never drop `--readonly`, loop, repair, sync or claim a bead as part of recovery.
 ## Output Format
 
 ```plaintext
-## In Progress (1 beads; not selectable)
-
-Tracker claims; session activity unverified.
-
-| Repo | ID | Pri | Type | Labels | Title | Parent |
-| --- | --- | --- | --- | --- | --- | --- |
-| frontend | web-xyz | P2 | feature | cache | Implement caching layer | — |
-
 ## Blocked (1 beads; not selectable)
 
 | Repo | ID | Pri | Type | Labels | Title | Parent | Blocked by |
@@ -158,6 +150,23 @@ Tracker claims; session activity unverified.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | frontend | web-klm | P4 | chore | - | Replace cookie helper | — | 2026-05-29 |
 
+## Other machines (2 beads; not selectable here)
+
+Claimed and waiting work for other machines is listed here only; `/next status` shows its full tables.
+
+| Repo | ID | Pri | Type | Labels | Title | Parent | Status | Run on / reason |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| workspace | agents-stu | P3 | task | run-on:desk-42 | Rebuild links | — | ready | requires desk-42 |
+| workspace | agents-vwx | P2 | task | run-on:desk-42 | Adopt new runtime | — | in progress | requires desk-42 |
+
+## In Progress (1 beads; not selectable)
+
+Tracker claims; session activity unverified.
+
+| Repo | ID | Pri | Type | Labels | Title | Parent |
+| --- | --- | --- | --- | --- | --- | --- |
+| frontend | web-xyz | P2 | feature | cache | Implement caching layer | — |
+
 ## Ready to Work (3 beads)
 
 | # | Repo | ID | Pri | Type | Labels | Title | Parent |
@@ -169,10 +178,11 @@ Tracker claims; session activity unverified.
 Pick a number from ready work, a ready bead ID, or type task/bug/quick to auto-pick.
 ```
 
-Sections are ordered for bottom-scrolling terminals: the non-selectable tables, source
-diagnostics and Other machines come first, and the ranked **Ready to Work** table is always
-last so it sits immediately above the picker prompt. Its ranking and numbering do not depend
-on that order.
+Sections are ordered for bottom-scrolling terminals: Blocked, Deferred, Backlog, source
+diagnostics and Other machines come first, then **In Progress**, and the ranked
+**Ready to Work** table is always last so it sits immediately above the picker prompt, with
+this machine's claims directly above it. Ranking and numbering do not depend on that order.
+Other machines appears only when it has rows.
 
 The `Repo` column appears only for validated workspace aggregation. Local single-store
 output omits it in every table. Non-ready rows have no `#` column and are never part of
@@ -223,8 +233,9 @@ When invoked:
    ~/.agents/skills/next/scripts/next-bd --in-progress --avoid-busy
    ```
 
-   `--list` outputs the ranked ready table plus complete owner-qualified, non-selectable
-   in-progress, blocked, and deferred tables, plus the P4 Backlog table when ready work is
+   `--list` outputs the ranked ready table plus owner-qualified, non-selectable
+   in-progress, blocked, and deferred tables for this machine, an Other machines table for
+   rows restricted elsewhere, plus the P4 Backlog table when ready work is
    scarce or `--backlog` is passed. `--in-progress` alone retains the compact
    in-progress bullet summary for existing consumers; `--list` takes precedence if both
    are passed. Neither flag changes candidate ranking or selection.
@@ -367,11 +378,19 @@ Missing/unreadable/conflicting identity is displayed, not guessed.
 - Restricted ready work without a match, or with unknown identity, appears in an
   unnumbered **Other machines** table with its reason (including P4). This is the
   deliberate cross-machine inspection view, not an execution override.
-- In-progress, blocked and deferred tables are never machine-filtered. Foreign-machine
-  claims still inform service-overlap checks.
+- List and safe views apply the same rule to in-progress, blocked and deferred rows: a
+  restricted row without a match (or with unknown identity or a malformed label) leaves its
+  table and appears once in Other machines. The **Status** column there reads `ready`,
+  `in progress`, `blocked` or `deferred`, joined when a bead is in two tables. Table
+  counts and the elapsed-wake line cover the rows shown. Blocker, defer-date and `⏰ elapsed`
+  detail for those rows stays in `/next status`.
+- This is display only. `/next status`, the compact `--in-progress` bullets and the
+  `in_progress`/`blocked`/`deferred` arrays in `--safe-json` stay complete, each row carrying
+  additive `machine_eligibility`. Foreign-machine claims still inform `--avoid-busy` and
+  service-overlap checks, and never become selectable here.
 - Filtering happens before ready ranking and numbering. `--json` remains a candidate
   array, with additive `machine_eligibility` fields and eligible rows only; identity is
-  reported on stderr. `--safe-json` adds `machine` and `other_machines`.
+  reported on stderr. `--safe-json` adds `machine` and `other_machines` (ready rows only).
 - Portable and native safe views show the same separation; Other machines has no lease
   check and cannot be certified free. Fresh native recheck refuses a mismatched selector.
 - `resolve` remains an ownership-only read, including direct IDs for other workflows.
@@ -415,9 +434,9 @@ guidelines. If the helper is unavailable, reproduce the portable `next-bd --safe
 unchanged instead; do not invent observations.
 
 The helper's compact Markdown is the familiar **Ready to review** ranked table,
-not five diagnostic queues. It is rendered last, after the non-selectable, Occupied and Held
-back tables, so it sits closest to the picker; preserve that order, its original ranking and
-all rows. Use the ordinary
+not five diagnostic queues. It is rendered last, after Waiting, Later, check details, Other
+machines, Claimed, Occupied and Held back, so it sits closest to the picker; preserve that
+order, its original ranking and all rows. Use the ordinary
 columns (`#`, optional `Repo`, `ID`, `Pri`, `Type`, `Labels`, `Title`, `Parent`) plus one **Lease check**
 column: `free`, `unknown` (no declaration), `partial`, `invalid`, or `n/a` (observer
 unavailable); Occupied rows show `held` or `held (label)`. A legend line follows the table.
@@ -433,7 +452,8 @@ same service as in-progress work** separately, even when scope is unknown. Only
 repository, or for the workspace root a registered repository/infrastructure name.
 Topical labels such as `marketing` never hold work back. A shared service is an advisory
 collision hint, not proof that its source is occupied. In-progress, blocked and deferred
-tables are titled **Claimed — in progress**, **Waiting — blocked** and **Later — deferred**;
+tables are titled **Claimed — in progress**, **Waiting — blocked** and **Later — deferred**
+and hold this machine's rows only, as in the ordinary listing (see **Machine suitability**);
 the deferred table carries the same `⏰ elapsed` marker and attention line as the ordinary listing.
 A row that is both occupied and overlapping appears only in Occupied. Suppress empty
 auxiliary sections in this safe view only; ordinary `/next list` stays unchanged.
@@ -636,7 +656,7 @@ changed by this `/next` extension.
 `/next status` inspects work that is not ready: run
 `~/.agents/skills/next/scripts/next-bd --status` and reproduce its output in your reply. It
 contains any leading unavailable-store notice, the machine line, the complete
-in-progress, blocked, and deferred tables (empty ones keep their heading and `_None._`,
+in-progress, blocked, and deferred tables for every machine, in that order (empty ones keep their heading and `_None._`,
 deferred rows keep the `⏰ elapsed` marker) and any source diagnostics. It has no ranked ready, Backlog or Other
 machines table, no numbers and no picker prompt. Never mark anything `in_progress` or treat a
 row as selectable; to start work, the user runs `/next` or names a bead. `--status` overrides
@@ -678,10 +698,10 @@ When listing:
 
 1. Run `~/.agents/skills/next/scripts/next-bd --list` for both bare `/next` and `/next list`
    (add `--backlog` for `/next backlog`).
-2. **Reproduce all four sections, the Backlog section when present, and any source diagnostics
-   in your own markdown reply**: every ranked ready row, every in-progress, blocked, and deferred
-   row, and every backlog row, in the collector's order (non-ready tables first, the ranked
-   Ready to Work table last) using the Output Format above. Never list bead IDs in prose
+2. **Reproduce all four sections, the Backlog section and Other machines section when present, and any
+   source diagnostics in your own markdown reply**: every ranked ready row, every in-progress, blocked, and deferred
+   row, and every backlog and other-machine row, in the collector's order (Blocked, Deferred, then
+   In Progress directly above the ranked Ready to Work table, which is last) using the Output Format above. Never list bead IDs in prose
    instead of a table. Preserve empty-category headings and `_None._`. Never omit non-ready tables
    because ready work exists. Do not truncate to "top 3" or replace tables with a narrative.
 3. *After* the tables, you may add a short note (1–2 sentences) on the strongest candidate(s)
@@ -699,7 +719,7 @@ Listing mode never marks anything `in_progress`. It only selects work once the u
 - **No ready beads (P0-P3)**: Still render all non-ready sections and any source diagnostics;
   don't auto-pick or treat an unavailable source as proof of no work. `next-bd --list` adds
   the Backlog table itself; reproduce it rather than summarising P4 IDs in prose.
-- **All open beads in progress**: Show the complete in-progress table. Explain that tracker
+- **All open beads in progress**: Show the in-progress table as listed. Explain that tracker
   claims may be active, parked, interrupted, or stale and do not prove session activity
 - **User picks in_progress bead**: Warn that it may be claimed, parked, interrupted, or stale and require explicit confirmation before starting; never infer session activity from Beads status, a branch, a worktree, a handoff, or a clean working copy
 - **Invalid ID**: Show error and list valid options

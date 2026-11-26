@@ -194,6 +194,7 @@ function leaseCheck(row) {
 
 const shortRoot = root => root.split('/').filter(Boolean).at(-1) ?? root;
 const isElapsed = row => row.defer_elapsed === true;
+const isElsewhere = row => row.machine_eligibility?.eligible === false;
 const deferCell = row => isElapsed(row) ? `${displayText(row.defer_until)} ⏰ elapsed` : row.defer_until ?? '—';
 const elapsedNote = count => `⏰ ${count} elapsed wake ${count === 1 ? 'date' : 'dates'}: still stored deferred, not ready. Read-only listing never wakes work; review the awaited event before undeferring.`;
 
@@ -212,22 +213,39 @@ export function renderSafeList(result) {
     'Work from these stores is not listed below; this is not an empty backlog.',
     stores.map(store => `- **${displayText(store.repository)}** — ${displayText(store.hint ?? store.reason)}`).join('\n')] : [];
   if (result.machine) parts.push(`Machine: ${displayCell(result.machine.id ?? 'unknown')} (${displayCell(result.machine.state)}: ${displayCell(result.machine.reason)}); source: ${displayCell(result.machine.source)}`);
-  for (const [key, title, extra] of [['in_progress', 'Claimed — in progress', ''], ['blocked', 'Waiting — blocked', 'Blocked by'], ['deferred', 'Later — deferred', 'Defer until']]) {
-    if (!result[key]?.length) continue;
-    parts.push(`## ${title} (${result[key].length}; not selectable)`);
+  const section = (key, title, extra) => {
+    const local = (result[key] ?? []).filter(row => !isElsewhere(row));
+    if (!local.length) return;
+    parts.push(`## ${title} (${local.length}; not selectable)`);
     if (key === 'in_progress') parts.push('Tracker claims; session activity unverified.');
-    const elapsed = key === 'deferred' ? result[key].filter(isElapsed).length : 0;
+    const elapsed = key === 'deferred' ? local.filter(isElapsed).length : 0;
     if (elapsed) parts.push(elapsedNote(elapsed));
-    parts.push(table([...headers, ...(extra ? [extra] : [])], result[key].map(row => [...fields(row),
+    parts.push(table([...headers, ...(extra ? [extra] : [])], local.map(row => [...fields(row),
       ...(key === 'blocked' ? [row.blocked_by?.join(', ') || '—'] : key === 'deferred' ? [deferCell(row)] : [])])));
-  }
+  };
+  section('blocked', 'Waiting — blocked', 'Blocked by');
+  section('deferred', 'Later — deferred', 'Defer until');
   const reasons = rows.flatMap(row => row.occupancy.filter(item => item.kind === 'unavailable')
     .map(item => `${row.selector}: ${item.root}: ${item.reason}`));
   const diagnostics = [...new Set([...result.diagnostics, ...reasons])];
   if (diagnostics.length) parts.push('### Check details', ...diagnostics.map(reason => `- ${displayCell(reason)}`));
-  if (result.other_machines?.length) parts.push(`## Other machines (${result.other_machines.length} beads; not selectable here)`,
-    'Machine suitability only; lease occupancy was not checked for these rows.',
-    table([...headers, 'Run on / reason'], result.other_machines.map(row => [...fields(row), row.machine_eligibility.reason])));
+  const other = new Map();
+  for (const [key, status] of [['other_machines', 'ready'], ['in_progress', 'in progress'], ['blocked', 'blocked'], ['deferred', 'deferred']]) {
+    for (const row of result[key] ?? []) {
+      if (key !== 'other_machines' && !isElsewhere(row)) continue;
+      const identity = `${row.repository ?? ''}\0${row.id}`;
+      if (!other.has(identity)) other.set(identity, { row, statuses: [] });
+      other.get(identity).statuses.push(status);
+    }
+  }
+  if (other.size) {
+    const shown = [...other.values()];
+    parts.push(`## Other machines (${shown.length} beads; not selectable here)`,
+      'Machine suitability only; lease occupancy was not checked for these rows.'
+        + (shown.some(item => item.statuses[0] !== 'ready') ? ' Claimed and waiting work for other machines is listed here only; `/next status` shows its full tables.' : ''),
+      table([...headers, 'Status', 'Run on / reason'], shown.map(item => [...fields(item.row), item.statuses.join(', '), item.row.machine_eligibility.reason])));
+  }
+  section('in_progress', 'Claimed — in progress', '');
   if (occupied.length) parts.push(`## Occupied — source held by another Pi session (${occupied.length} ${occupied.length === 1 ? 'bead' : 'beads'})`,
     'held = a declared root is leased; held (label) = a label names a service directory another session leases.',
     table([...headers, 'Lease check', 'Held roots'], occupied.map(row => [...fields(row), leaseCheck(row),

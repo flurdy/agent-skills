@@ -295,15 +295,24 @@ test('safe view renders ready work last, directly above the review footer', asyn
   const extra = (id, fields) => ({ id, repository: 'workspace', title: id, priority: 2, issue_type: 'task', labels: [], ...fields });
   const data = {
     ...packet([candidate('free'), candidate('held', ['/busy']), candidate('overlap', [], 'unknown', ['web'])],
-      [extra('active', { labels: ['web'], services: ['web'] })]),
+      [extra('active'), extra('far', { labels: ['web', 'run-on:leonidas'], services: ['web'], machine_eligibility: other.machine_eligibility })]),
     blocked: [extra('blocked', { blocked_by: ['dep'] })], deferred: [extra('later', { defer_until: null, defer_elapsed: null })],
     other_machines: [other], unavailable_stores: [downStore], diagnostics: ['fixture diagnostic'],
     machine: { id: 'rivelino', source: '/home/test/.agents/AGENTS.local.md', state: 'ok', reason: 'user local context' },
   };
   const output = renderSafeList(await classifyCandidates(data, async roots => roots.map(root => ({ root, kind: root === '/busy' ? 'held' : 'free' }))));
   const headings = [...output.matchAll(/^##+ [^(\n]*/gm)].map(match => match[0].trimEnd());
-  assert.deepEqual(headings, ['## ⚠️ Beads store unavailable', '## Claimed — in progress', '## Waiting — blocked', '## Later — deferred',
-    '### Check details', '## Other machines', '## Occupied — source held by another Pi session', '## Held back — same service as in-progress work', '## Ready to review']);
+  assert.deepEqual(headings, ['## ⚠️ Beads store unavailable', '## Waiting — blocked', '## Later — deferred', '### Check details',
+    '## Other machines', '## Claimed — in progress', '## Occupied — source held by another Pi session', '## Held back — same service as in-progress work', '## Ready to review']);
+  const foreign = output.split('## Other machines')[1].split('\n## ')[0];
+  assert.match(foreign, /^ \(2 beads; not selectable here\)/);
+  assert.match(foreign, /\| Status \| Run on \/ reason \|/);
+  assert.match(foreign, /\| remote \|.*\| ready \| requires leonidas \|\n\| workspace \| far \|.*\| in progress \| requires leonidas \|/);
+  assert.match(foreign, /`\/next status`/);
+  const claimed = output.split('## Claimed — in progress (1; not selectable)')[1].split('\n## ')[0];
+  assert.match(claimed, /\| active \|/);
+  assert.doesNotMatch(claimed, /\| far \|/);
+  assert.match(output, /\| overlap \|.*\| web \(far\) \|/);
   const tail = output.split('## Ready to review (1 beads)')[1];
   assert.deepEqual(tail.trim().split('\n\n').map(block => block.split('\n')[0].slice(0, 12)), ['| # | Repo |', 'Lease check:', 'Numbers are ']);
   assert.match(tail, /\| 1 \| workspace \| free \| P2 \| task \| - \| free \| — \| free \|/);

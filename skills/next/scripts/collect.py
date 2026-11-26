@@ -637,10 +637,11 @@ def collect(root: Path, source_scope: bool = False) -> dict[str, Any]:
         else:
             for key, issues in collected.items():
                 payload[key].extend(issues)
-    payload["ready"] = [
-        {**issue, "machine_eligibility": machine_eligibility(issue, payload["machine"])}
-        for issue in payload["ready"]
-    ]
+    for key in commands:
+        payload[key] = [
+            {**issue, "machine_eligibility": machine_eligibility(issue, payload["machine"])}
+            for issue in payload[key]
+        ]
     payload["deferred"] = [
         {**issue, "defer_elapsed": defer_elapsed(issue.get("defer_until"), now)}
         for issue in payload["deferred"]

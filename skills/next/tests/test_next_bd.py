@@ -467,8 +467,8 @@ class NextBdTest(WorkspaceFixture):
                 with self.subTest(directory=directory, arguments=arguments):
                     output = self.run_next(directory, *arguments).stdout
                     headings = [line.split(" (")[0] for line in output.splitlines() if line.startswith("## ")]
-                    self.assertEqual(headings, notice + ["## In Progress", "## Blocked", "## Deferred", "## Backlog",
-                                                         "## Other machines", "## Ready to Work"])
+                    self.assertEqual(headings, notice + ["## Blocked", "## Deferred", "## Backlog", "## Other machines",
+                                                         "## In Progress", "## Ready to Work"])
                     head, tail = output.split("## Ready to Work (1 beads)", 1)
                     self.assertEqual("Source diagnostics:" in head, bool(notice))
                     if notice:
@@ -482,8 +482,8 @@ class NextBdTest(WorkspaceFixture):
             with self.subTest(directory=directory, arguments="--safe"):
                 safe = self.run_next(directory, "--safe").stdout
                 headings = [line.split(" (")[0] for line in safe.splitlines() if line.startswith("## ")]
-                self.assertEqual(headings, notice + ["## Claimed — in progress", "## Waiting — blocked",
-                                                     "## Later — deferred", "## Other machines", "## Ready to review"])
+                self.assertEqual(headings, notice + ["## Waiting — blocked", "## Later — deferred", "## Other machines",
+                                                     "## Claimed — in progress", "## Ready to review"])
                 tail = safe.split("## Ready to review (1 beads)", 1)[1]
                 self.assertNotIn("## ", tail)
                 blocks = tail.strip("\n").split("\n\n")

@@ -8,8 +8,9 @@ usage() {
 Usage: next-bd [OPTIONS]
 
 Options:
-  --list         Include complete non-selectable in-progress, blocked, deferred tables,
-                 plus a P4 backlog table when fewer than 3 beads are ready
+  --list         Include non-selectable in-progress, blocked, deferred tables for this
+                 machine (other machines' rows move to Other machines), plus a P4
+                 backlog table when fewer than 3 beads are ready
   --backlog      Always include the P4 backlog table with --list
   --status       Show only the in-progress, blocked and deferred tables (overrides --list)
   --related[=BEAD]
@@ -122,13 +123,22 @@ jq -r \
       ) | join("\n")) end);
   def machine_notice($machine):
     "Machine: \($machine.id // "unknown" | cell) (\($machine.state | cell): \($machine.reason | cell)); source: \($machine.source | cell)";
+  def here: map(select(.machine_eligibility.eligible != false));
+  def elsewhere($status): map(select(.machine_eligibility.eligible == false) + {machine_status: $status});
+  def status_rank: . as $status | ["ready", "in progress", "blocked", "deferred"] | index($status);
   def other_table($rows; $workspace):
-    if ($rows | length) == 0 then "" else
-      "\n\n## Other machines (\($rows | length) beads; not selectable here)\n\n" +
-      ((issue_headers($workspace) + ["Run on / reason"]) | row) + "\n" +
-      ((issue_headers($workspace) + ["Run on / reason"]) | map("---") | row) + "\n" +
-      ($rows | sort_by(.priority, .created_at, (.repository // ""), .id) | map(
-        issue_fields($workspace) + [.machine_eligibility.reason] | row) | join("\n"))
+    (issue_headers($workspace) + ["Status", "Run on / reason"]) as $headers |
+    ($rows | group_by([(.repository // ""), .id]) |
+      map(.[0] + {machine_status: (map(.machine_status) | unique | sort_by(status_rank))}) |
+      sort_by((.machine_status[0] | status_rank), .priority, .created_at, (.repository // ""), .id)) as $shown |
+    if ($shown | length) == 0 then "" else
+      "\n\n## Other machines (\($shown | length) beads; not selectable here)\n\n" +
+      (if any($shown[]; .machine_status != ["ready"]) then
+        "Claimed and waiting work for other machines is listed here only; `/next status` shows its full tables.\n\n"
+      else "" end) +
+      ($headers | row) + "\n" + ($headers | map("---") | row) + "\n" +
+      ($shown | map(
+        issue_fields($workspace) + [(.machine_status | join(", ")), .machine_eligibility.reason] | row) | join("\n"))
     end;
   def unavailable_notice($stores):
     if ($stores | length) == 0 then "" else
@@ -162,6 +172,8 @@ jq -r \
            else [] end)) | row
       ) | join("\n"))
     end);
+  def safe_section($title; $rows; $workspace; $extra):
+    if ($rows | length) == 0 then "" else non_ready_table($title; "beads; not selectable"; $rows; $workspace; $extra) end;
   def related_status:
     if .state == "blocked" then "blocked by " + (.blocked_by // [] | if length == 0 then "—" else join(", ") end)
     elif .state == "deferred" then "deferred" + (if .defer_until then " until \(.defer_until)" else "" end) +
@@ -228,6 +240,9 @@ jq -r \
   ($unblocked | map(select(.machine_eligibility.eligible | not))) as $other_machines |
   ($unblocked | map(select(.machine_eligibility.eligible))) as $eligible |
   ($eligible | map(select(.priority == 4))) as $backlog |
+  ($other_machines | map(. + {machine_status: "ready"})) as $other_ready |
+  ($other_ready + ($in_progress | elsewhere("in progress")) +
+    ($payload.blocked | elsewhere("blocked")) + ($payload.deferred | elsewhere("deferred"))) as $other_rows |
 
   ($eligible |
     map(select(.priority >= 0 and .priority <= 3)) |
@@ -267,11 +282,11 @@ jq -r \
     ($safe_rows | map(select(.tracker_overlap | length == 0))) as $review |
     ($safe_rows | map(select(.tracker_overlap | length > 0))) as $overlaps |
     unavailable_notice($unavailable) + machine_notice($payload.machine) +
-    (if ($in_progress | length) > 0 then non_ready_table("Claimed — in progress"; "beads; not selectable"; $in_progress; $workspace; "") else "" end) +
-    (if ($payload.blocked | length) > 0 then non_ready_table("Waiting — blocked"; "beads; not selectable"; $payload.blocked; $workspace; "Blocked by") else "" end) +
-    (if ($payload.deferred | length) > 0 then non_ready_table("Later — deferred"; "beads; not selectable"; $payload.deferred; $workspace; "Defer until") else "" end) +
+    safe_section("Waiting — blocked"; $payload.blocked | here; $workspace; "Blocked by") +
+    safe_section("Later — deferred"; $payload.deferred | here; $workspace; "Defer until") +
     (if ($diagnostics | length) > 0 then "\n\nSource diagnostics:\n" + ($diagnostics | map("- " + cell) | join("\n")) else "" end) +
-    other_table($other_machines; $workspace) +
+    other_table($other_rows; $workspace) +
+    safe_section("Claimed — in progress"; $in_progress | here; $workspace; "") +
     (if ($overlaps | length) > 0 then
       "\n\n" + safe_table("Held back — same service as in-progress work"; $overlaps; $workspace; false; true)
     else "" end) +
@@ -295,19 +310,22 @@ jq -r \
     (if ($diagnostics | length) > 0 then
       "\n\nSource diagnostics:\n" + ($diagnostics | map("- " + .) | join("\n"))
     else "" end) as $diagnostics_block |
-    (non_ready_table("In Progress"; "beads; not selectable"; $in_progress; $workspace; "") +
-     non_ready_table("Blocked"; "beads; not selectable"; $payload.blocked; $workspace; "Blocked by") +
-     non_ready_table("Deferred"; "beads; not selectable"; $payload.deferred; $workspace; "Defer until")) as $non_ready |
     unavailable_notice($unavailable) + machine_notice($payload.machine) +
     if $status_only == "true" then
-      $non_ready + $diagnostics_block
+      non_ready_table("In Progress"; "beads; not selectable"; $in_progress; $workspace; "") +
+      non_ready_table("Blocked"; "beads; not selectable"; $payload.blocked; $workspace; "Blocked by") +
+      non_ready_table("Deferred"; "beads; not selectable"; $payload.deferred; $workspace; "Defer until") +
+      $diagnostics_block
     elif $full_list == "true" then
-      $non_ready +
+      non_ready_table("Blocked"; "beads; not selectable"; $payload.blocked | here; $workspace; "Blocked by") +
+      non_ready_table("Deferred"; "beads; not selectable"; $payload.deferred | here; $workspace; "Defer until") +
       (if $show_backlog == "true" or
          (($ranked | length) < $backlog_threshold and ($backlog | length) > 0) then
         non_ready_table("Backlog"; "P4 beads; not auto-pickable, start by ID"; $backlog; $workspace; "Updated")
       else "" end) +
-      $diagnostics_block + other_table($other_machines; $workspace) + "\n\n" + $ready_table
+      $diagnostics_block + other_table($other_rows; $workspace) +
+      non_ready_table("In Progress"; "beads; not selectable"; $in_progress | here; $workspace; "") +
+      "\n\n" + $ready_table
     elif $show_ip == "true" and ($in_progress | length) > 0 then
       "\n\n" + $ready_table +
       "\n\nTracker status: in progress (session activity unverified):\n" +
@@ -318,8 +336,8 @@ jq -r \
           "- `\(.id)` (P\(.priority) \(.issue_type)) \"\(.title)\" (Parent: \(parent_cell | cell))"
         end
       ) | join("\n")) +
-      $diagnostics_block + other_table($other_machines; $workspace)
-    else "\n\n" + $ready_table + $diagnostics_block + other_table($other_machines; $workspace) end
+      $diagnostics_block + other_table($other_ready; $workspace)
+    else "\n\n" + $ready_table + $diagnostics_block + other_table($other_ready; $workspace) end
   end
   end
 ' <<< "$payload"
