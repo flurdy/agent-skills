@@ -117,7 +117,7 @@ assert_order "$CREATE" \
     'gh-pr-create.sh {draft-flag} --base {base-branch}'
 
 assert_not_contains "$STATUS" '/request-review'
-assert_contains "$STATUS" 'gh pr edit {n} --repo {owner}/{repo} --add-reviewer <handle>'
+assert_contains "$STATUS" 'gh pr edit {n} --repo {host}/{owner}/{repo} --add-reviewer <handle>'
 assert_contains "$STATUS" '| → 🔕 0 awaiting review with no requests'
 
 assert_contains "$COMPLETE" 'git symbolic-ref --quiet --short HEAD'
