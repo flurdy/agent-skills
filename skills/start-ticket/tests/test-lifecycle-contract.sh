@@ -62,6 +62,9 @@ done
 assert_contains "$START" 'AskUserQuestion'
 assert_not_contains "$START" 'git checkout main'
 assert_not_contains "$START" 'git pull origin main'
+assert_contains "$START" 'Worktree mode'
+assert_contains "$START" 'git worktree add --no-track -b {new-branch-name} {worktree-path} origin/{default-branch}'
+assert_order "$START" 'Worktree mode' 'Confirm branch push'
 
 assert_contains "$STACK" 'After creating or resuming the branch'
 assert_contains "$STACK" 'Offer draft PR handoff'

@@ -1,11 +1,11 @@
 ---
 name: start-ticket
-description: Initialize work on a Jira ticket. Creates a new branch with conventional commit prefix based on the ticket type. Use when starting work on a new ticket.
+description: Initialize work on a Jira ticket. Creates a new branch with conventional commit prefix based on the ticket type, in its own worktree when another ticket is in flight. Use when starting work on a new ticket.
 allowed-tools: "Bash(git:*),Bash(~/.agents/skills/handoffs/scripts/list.sh:*),Bash(~/.agents/skills/start-ticket/scripts/git-branch-preflight.sh:*),Read,Skill,AskUserQuestion"
 model-tier: economy
 model: haiku
 effort: high
-version: "2.2.3"
+version: "2.3.0"
 author: "flurdy"
 ---
 
@@ -129,6 +129,29 @@ git fetch origin {default-branch}
 git switch --no-track -c {new-branch-name} origin/{default-branch}
 ```
 
+#### Worktree mode
+
+Create the branch in its own worktree instead of switching when any of these hold:
+
+- `current_branch` is not the default branch, so another ticket is likely in flight in this checkout;
+- repository, workspace or session instructions require a worktree per ticket;
+- the user asks for one.
+
+Worktree mode never switches the current checkout, so the working tree gate does not apply; the
+current branch and its changes stay untouched. The existing branch gate still applies: a branch
+owned by another worktree is continued there, and an existing local or remote-only branch is added
+with `git worktree add {worktree-path} {new-branch-name}` (after fetching it) instead of a switch.
+
+Place the worktree beside the main worktree (the first `git worktree list --porcelain` entry) at
+`{main-worktree}-{TICKET-NUMBER}`. If that path exists, stop and report it. For a new branch:
+
+```bash
+git fetch origin {default-branch}
+git worktree add --no-track -b {new-branch-name} {worktree-path} origin/{default-branch}
+```
+
+Run the step 5 preflight and push from inside `{worktree-path}`.
+
 ### 5. Confirm branch push
 
 Rerun the preflight for `{new-branch-name}` after creating or resuming it. Skip this phase only when
@@ -147,7 +170,8 @@ confirmation. If declined, keep the branch local.
 
 ### 6. Confirm to User
 
-Output the active branch, ticket summary, and whether it remains local or now tracks `origin`.
+Output the active branch, ticket summary, worktree path in worktree mode, and whether the branch
+remains local or now tracks `origin`.
 
 After successful branch creation or an explicitly chosen existing-branch resume, suggest
 [breakdown](../breakdown/SKILL.md) for a lightweight, read-only overview before implementation:
