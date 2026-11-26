@@ -17,7 +17,7 @@ permission settings. The field restricts nothing and is not a sandbox.
 | `Bash(git ls-files:*)` | `validate-plan` file listing |
 | `Bash(~/.agents/skills/second-opinion/scripts/disabled-models.py:*)` | `check-direct` policy gate |
 | `Bash(~/.agents/skills/second-opinion/scripts/subscription-route-check.py:*)` | Subscription billing check |
-| `Bash(~/.agents/skills/second-opinion/scripts/review-panel.sh:*)` | Panel `check`, `run-*`, `decline-openrouter` and `evaluate`, plus `scratch` and `cleanup` |
+| `Bash(~/.agents/skills/second-opinion/scripts/review-panel.sh:*)` | Panel `check`, `check-config`, `run-*`, `decline-openrouter` and `evaluate`, plus `scratch` and `cleanup` |
 | `Bash(~/.agents/skills/review-pr/scripts/gh-pr-snapshot.py:*)` | PR evidence collection and revalidation |
 
 Helper-internal commands need no outer grant: the coordinator launches panel reviewers itself, and

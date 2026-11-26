@@ -22,6 +22,7 @@ Usage:
                         [--route-model ID=MODEL] [--route-effort ID=EFFORT]...
                         [--sample COUNT [--sample-seed SEED] [--sample-quorum N]
                          [--exclude-provider PROVIDER]...]
+  review-panel.sh check-config [--panel NAME] [--config FILE]
   review-panel.sh run-local --prompt-file FILE --panel-sha256 DIGEST --prompt-sha256 DIGEST
                             [panel and route override options] [--timeout SECONDS]
   review-panel.sh run-openrouter (--confirmed|--configured-consent) --prompt-file FILE
@@ -47,6 +48,9 @@ towards thresholds but are never run; an invalid policy stops every command but 
 --sample chooses COUNT routes once from the enabled, permitted and non-excluded routes,
 preferring distinct providers. check reports the seed; later stages must repeat it and
 every other sampling option unchanged. Sampled quorum defaults to COUNT.
+check-config uses check's validator for every configured profile, or one, without a prompt and reports
+each as valid, invalid or disabled, plus modelPolicies no profile references. It launches
+no route and exits non-zero naming every invalid profile.
 scratch prints a new private directory under $TMPDIR for caller files; cleanup removes
 only such a directory.
 USAGE
@@ -187,27 +191,31 @@ generate_sample_seed() {
   od -An -N8 -tx1 /dev/urandom | tr -d ' \n'
 }
 
-load_raw_profile() {
-  local configured=""
+load_config() {
   MODEL_POLICIES='{}'
   CONFIG_SNAPSHOT=''
-  if [[ -f "$CONFIG_PATH" ]]; then
-    CONFIG_SNAPSHOT="$(cat -- "$CONFIG_PATH")"
-    jq -e '.version == 1 and (.profiles | type == "object")' <<< "$CONFIG_SNAPSHOT" >/dev/null 2>&1 || \
-      die "config must be valid JSON with version 1 and a profiles object: $CONFIG_PATH"
-    MODEL_POLICIES="$(jq -c '.modelPolicies // {}' <<< "$CONFIG_SNAPSHOT")"
-    jq -e '
-      (type == "object") and
-      all(to_entries[];
-        (.key | test("^openrouter/~?[A-Za-z0-9][A-Za-z0-9._-]*/.+$")) and
-        (.value | type == "object" and .metered == true and (.consent == "ask" or .consent == "allow"))
-      )
-    ' <<< "$MODEL_POLICIES" >/dev/null 2>&1 || \
-      die "modelPolicies must map exact OpenRouter model IDs to {metered: true, consent: ask|allow}"
-  fi
+  [[ -f "$CONFIG_PATH" ]] || return 0
+  CONFIG_SNAPSHOT="$(cat -- "$CONFIG_PATH")"
+  jq -es 'length == 1 and (.[0] | .version == 1 and (.profiles | type == "object"))' \
+    <<< "$CONFIG_SNAPSHOT" >/dev/null 2>&1 || \
+    die "config must be valid JSON with version 1 and a profiles object: $CONFIG_PATH"
+  MODEL_POLICIES="$(jq -c 'if has("modelPolicies") then .modelPolicies else {} end' <<< "$CONFIG_SNAPSHOT")"
+  jq -e '
+    (type == "object") and
+    all(to_entries[];
+      (.key | test("^openrouter/~?[A-Za-z0-9][A-Za-z0-9._-]*/.+$")) and
+      (.value | type == "object" and .metered == true and (.consent == "ask" or .consent == "allow"))
+    )
+  ' <<< "$MODEL_POLICIES" >/dev/null 2>&1 || \
+    die "modelPolicies must map exact OpenRouter model IDs to {metered: true, consent: ask|allow}"
+}
 
-  if [[ -f "$CONFIG_PATH" ]]; then
-    configured="$(jq -c --arg panel "$PANEL_NAME" '.profiles[$panel] // empty' <<< "$CONFIG_SNAPSHOT")"
+load_raw_profile() {
+  local configured=""
+  [[ "$1" == true ]] || load_config
+
+  if [[ -n "$CONFIG_SNAPSHOT" ]]; then
+    configured="$(jq -c --arg panel "$PANEL_NAME" '.profiles | select(has($panel)) | .[$panel]' <<< "$CONFIG_SNAPSHOT")"
   fi
 
   if [[ -n "$configured" ]]; then
@@ -216,14 +224,15 @@ load_raw_profile() {
     return
   fi
   RAW_PROFILE="$(built_in_panel "$PANEL_NAME")" || {
-    [[ -f "$CONFIG_PATH" ]] || die "config file not found: $CONFIG_PATH"
+    [[ -n "$CONFIG_SNAPSHOT" ]] || die "config file not found: $CONFIG_PATH"
     die "panel not found: $PANEL_NAME"
   }
   PROFILE_SOURCE="built-in"
 }
 
 normalize_profile() {
-  load_raw_profile
+  local audit="${1:-false}"
+  load_raw_profile "$audit"
 
   if ! jq -e '
     (type == "object") and
@@ -233,9 +242,8 @@ normalize_profile() {
   ' <<< "$RAW_PROFILE" >/dev/null 2>&1; then
     die "panel must contain exactly one of models or routes and an optional boolean enabled field"
   fi
-  if jq -e '.enabled == false' <<< "$RAW_PROFILE" >/dev/null; then
-    die "panel is disabled: $PANEL_NAME"
-  fi
+  PANEL_ENABLED="$(jq -c '.enabled != false' <<< "$RAW_PROFILE")"
+  [[ "$audit" == true || "$PANEL_ENABLED" == true ]] || die "panel is disabled: $PANEL_NAME"
 
   if jq -e 'has("models")' <<< "$RAW_PROFILE" >/dev/null; then
     if ! jq -e '
@@ -538,6 +546,8 @@ snapshot_prompt() {
 }
 
 check_panel() {
+  local audit="$1"
+  shift
   parse_panel_options "$@"
   [[ ${#REMAINING_ARGS[@]} -eq 0 ]] || die "unknown check argument: ${REMAINING_ARGS[0]}"
   require_command jq
@@ -545,26 +555,31 @@ check_panel() {
     SAMPLE_SEED="$(generate_sample_seed)"
     [[ "$SAMPLE_SEED" =~ ^[a-f0-9]{16}$ ]] || die "could not generate a sample seed"
   fi
-  normalize_profile
+  normalize_profile "$audit"
   local prompt_sha
   prompt_sha="$(prompt_digest)"
 
   local openrouter_auth="missing" openrouter_curl="missing" openrouter_availability="unavailable"
-  load_openrouter_api_key
-  [[ -n "${OPENROUTER_API_KEY:-}" ]] && openrouter_auth="configured (not network-verified)"
+  [[ "$audit" == true ]] || load_openrouter_api_key
+  if [[ -n "${OPENROUTER_API_KEY:-}" ]]; then
+    openrouter_auth="configured (not network-verified)"
+  elif [[ "$audit" == true && -n "${SECRET_API_KEY_PROJECT:-}" ]] && command -v secret-api-key >/dev/null 2>&1; then
+    openrouter_auth="keyring-unchecked"
+  fi
   command -v curl >/dev/null 2>&1 && openrouter_curl="available"
   if [[ "$openrouter_auth" != "missing" && "$openrouter_curl" == "available" ]]; then
     openrouter_availability="available"
   fi
 
   local routes
-  routes="$(jq -c --arg openrouter_availability "$openrouter_availability" '
+  routes="$(jq -c --arg openrouter_availability "$openrouter_availability" --arg openrouter_auth "$openrouter_auth" '
     [.routes[] | . + {
       availability: (
         if (.enabled | not) then "disabled"
         elif .policyDenied then "disabled-by-policy"
         elif .kind != "openrouter" then "unchecked"
         elif $openrouter_availability != "available" then "unavailable"
+        elif $openrouter_auth == "keyring-unchecked" then "keyring-unchecked"
         elif .consentPolicy == "allow" then "configured-allow"
         else "requires-consent"
         end
@@ -594,6 +609,8 @@ check_panel() {
 
   jq -n \
     --arg panel "$PANEL_NAME" \
+    --argjson audit "$audit" \
+    --argjson panel_enabled "$PANEL_ENABLED" \
     --arg source "$PROFILE_SOURCE" \
     --argjson legacy "$LEGACY_PROFILE" \
     --arg panel_sha256 "$PANEL_SHA256" \
@@ -635,7 +652,112 @@ check_panel() {
         runnable: (($openrouter_routes | length) == 0 or $openrouter_availability == "available"),
         consentRequired: any($openrouter_routes[]; .consentPolicy != "allow")
       }
+    } + (if $audit then {enabled: $panel_enabled} else {} end)'
+}
+
+# Use the same check path on one config snapshot. A failing profile must not end the report.
+check_config() {
+  CONFIG_PATH="$DEFAULT_CONFIG_PATH"
+  local only_panel=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --config)
+        [[ $# -ge 2 ]] || die "--config requires a path"
+        CONFIG_PATH="$2"
+        shift 2
+        ;;
+      --panel)
+        [[ $# -ge 2 && -n "$2" ]] || die "--panel requires a name"
+        only_panel="$2"
+        shift 2
+        ;;
+      *) die "unknown check-config argument: $1" ;;
+    esac
+  done
+  require_command jq
+  load_config
+
+  local names orphans='[]'
+  if [[ -n "$only_panel" ]]; then
+    names="$(jq -cn --arg panel "$only_panel" '$panel')"
+  else
+    [[ -n "$CONFIG_SNAPSHOT" ]] || die "config file not found: $CONFIG_PATH"
+    names="$(jq -c '.profiles | keys_unsorted[]' <<< "$CONFIG_SNAPSHOT")"
+  fi
+  if [[ -n "$CONFIG_SNAPSHOT" ]]; then
+    orphans="$(jq -c --argjson policies "$MODEL_POLICIES" '
+      [.profiles[] | objects | (
+        (.models | arrays | .[] | objects),
+        (.routes | arrays | .[] | objects | select(.kind == "openrouter"))
+      ) | .model | strings] as $referenced |
+      [$policies | to_entries[] | select(.key as $model | $referenced | index($model) | not) |
+        {model: .key, consent: .value.consent}]
+    ' <<< "$CONFIG_SNAPSHOT")"
+  fi
+
+  local key name checked status profiles='[]'
+  while IFS= read -r key; do
+    [[ -n "$key" ]] || continue
+    if jq -e 'contains("\u0000")' <<< "$key" >/dev/null; then
+      profiles="$(jq -c --argjson panel "$key" '. + [{panel: $panel, status: "invalid", error: "panel name contains NUL"}]' <<< "$profiles")"
+      continue
+    fi
+    # A trailing sentinel preserves names that end in newlines through command substitution.
+    name="$(jq -rj . <<< "$key"; printf '.')"
+    name="${name%.}"
+    # Not an `if` condition: keep errexit active inside check_panel even though we collect its failure.
+    set +e
+    checked="$(set -e; check_panel true --config "$CONFIG_PATH" --panel "$name" 2>&1)"
+    status=$?
+    set -e
+    if (( status == 0 )); then
+      profiles="$(jq -c --argjson check "$checked" '
+        ($check.routes | map(select(.enabled))) as $enabled |
+        (if $check.enabled then $enabled | map(select(.availability | IN("unavailable", "disabled-by-policy") | not)) else [] end) as $runnable |
+        ($runnable | length) as $runnable_routes |
+        ($runnable | map(.provider) | unique | length) as $runnable_providers |
+        . + [{
+          panel: $check.panel,
+          status: (if $check.enabled then "valid" else "disabled" end),
+          source: $check.source,
+          legacy: $check.legacy,
+          thresholds: {
+            quorum: $check.quorum,
+            enabledRoutes: ($enabled | length),
+            runnableRoutes: $runnable_routes,
+            quorumReachable: ($runnable_routes >= $check.quorum),
+            consensusQuorum: $check.consensusQuorum,
+            enabledProviders: ($enabled | map(.provider) | unique | length),
+            runnableProviders: $runnable_providers,
+            consensusReachable: ($runnable_routes >= $check.quorum and $runnable_providers >= $check.consensusQuorum)
+          },
+          routes: [$check.routes[] | {
+            id, kind, agent, provider, enabled, effectiveModel, effectiveEffort,
+            effectiveMaxOutputTokens, availability, consentBasis, policyReasons
+          }],
+          openrouter: ($check.openrouter | {auth, curl})
+        }]
+      ' <<< "$profiles")"
+      continue
+    fi
+    profiles="$(jq -c --arg panel "$name" --arg error "${checked#ERROR: }" '
+      . + [{panel: $panel, status: "invalid", error: $error}]
+    ' <<< "$profiles")"
+  done <<< "$names"
+
+  jq -n --arg config "$CONFIG_PATH" --argjson profiles "$profiles" --argjson orphans "$orphans" '
+    [$profiles[] | select(.status == "invalid") | .panel] as $invalid |
+    {
+      ok: ($invalid | length == 0),
+      config: $config,
+      profiles: $profiles,
+      invalidProfiles: $invalid,
+      orphanedModelPolicies: $orphans
     }'
+  local invalid
+  invalid="$(jq -r '[.[] | select(.status == "invalid") | .panel |
+    if test("^[A-Za-z0-9][A-Za-z0-9._-]*$") then . else @json end] | join(", ")' <<< "$profiles")"
+  [[ -z "$invalid" ]] || die "invalid profiles: $invalid"
 }
 
 parse_run_args() {
@@ -1146,7 +1268,8 @@ remove_scratch() {
 command_name="${1:-help}"
 shift || true
 case "$command_name" in
-  check) check_panel "$@" ;;
+  check) check_panel false "$@" ;;
+  check-config) check_config "$@" ;;
   run-local) run_local "$@" ;;
   run-openrouter) run_openrouter "$@" ;;
   decline-openrouter) decline_openrouter "$@" ;;

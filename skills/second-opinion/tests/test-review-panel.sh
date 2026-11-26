@@ -985,4 +985,130 @@ TMPDIR="$SCRATCH_ROOT" "$HELPER" cleanup "$scratch/" || fail "cleanup refused it
 [[ ! -e "$scratch" ]] || fail "cleanup left the scratch directory behind"
 TMPDIR="$SCRATCH_ROOT" "$HELPER" cleanup "$scratch" || fail "repeated cleanup was not a no-op"
 
+# check-config: every profile goes through check itself; nothing is ever launched or requested.
+config_check_fails() {
+  local expected="$1"
+  shift
+  if CONFIG_CHECK_JSON="$("$@" 2> "$ERROR_LOG")"; then
+    fail "check-config unexpectedly succeeded: $*"
+  fi
+  grep -Fq -- "$expected" "$ERROR_LOG" || {
+    cat "$ERROR_LOG" >&2
+    fail "missing expected error: $expected"
+  }
+}
+VALID_CONFIG="$TMP_DIR/valid-config.json"
+jq 'del(.profiles["invalid-gemini-effort"])' "$CONFIG" > "$VALID_CONFIG"
+: > "$AGENT_LOG"
+: > "$CURL_LOG"
+valid_config_json="$("${RUN_ENV[@]}" "$HELPER" check-config --config "$VALID_CONFIG")" || \
+  fail "valid config was rejected"
+jq -e --arg config "$VALID_CONFIG" '
+  .ok and .config == $config and .invalidProfiles == [] and .orphanedModelPolicies == [] and
+  ([.profiles[] | {(.panel): .status}] | add) == {
+    "legacy":"valid","allowed":"valid","mixed":"valid","same-provider-quorum":"valid",
+    "toggled":"valid","disabled-profile":"disabled","missing-gemini":"valid"
+  } and
+  (.profiles[] | select(.panel == "disabled-profile") |
+    .thresholds.enabledRoutes == 1 and .thresholds.runnableRoutes == 0 and (.thresholds.quorumReachable | not)) and
+  (.profiles[] | select(.panel == "legacy") | .legacy and .source == "config") and
+  (.profiles[] | select(.panel == "allowed") | .routes[0] |
+    .consentBasis == "configured" and .availability == "configured-allow") and
+  (.profiles[] | select(.panel == "toggled") |
+    .thresholds.enabledRoutes == 2 and .thresholds.enabledProviders == 2 and
+    (.routes[] | select(.id == "toggled-codex") | .enabled == false and .availability == "disabled"))
+' <<< "$valid_config_json" >/dev/null || fail "valid config report was incorrect: $valid_config_json"
+jq -e '
+  .profiles[] | select(.panel == "mixed") |
+  .thresholds == {
+    quorum: 2, enabledRoutes: 4, runnableRoutes: 4, quorumReachable: true,
+    consensusQuorum: 3, enabledProviders: 3, runnableProviders: 3, consensusReachable: true
+  } and
+  (.routes[] | select(.id == "claude-main") |
+    .kind == "local" and .agent == "claude" and .provider == "anthropic" and .enabled and
+    .effectiveModel == "fable" and .effectiveEffort == "high" and .effectiveMaxOutputTokens == null and
+    .availability == "installed (auth-unverified)" and .consentBasis == null) and
+  (.routes[] | select(.id == "qwen-a") |
+    .kind == "openrouter" and .provider == "qwen" and .effectiveModel == "openrouter/qwen/model-a" and
+    .effectiveMaxOutputTokens == 100 and .availability == "requires-consent" and
+    .consentBasis == "confirmation-required")
+' <<< "$valid_config_json" >/dev/null || fail "route table or thresholds were incorrect: $valid_config_json"
+
+config_check_fails 'invalid profiles: invalid-gemini-effort' \
+  "${RUN_ENV[@]}" "$HELPER" check-config --config "$CONFIG"
+jq -e '
+  (.ok | not) and .invalidProfiles == ["invalid-gemini-effort"] and
+  (.profiles[] | select(.panel == "invalid-gemini-effort") |
+    .status == "invalid" and (.error | startswith("panel routes or limits are invalid"))) and
+  (.profiles[] | select(.panel == "mixed") | .status == "valid")
+' <<< "$CONFIG_CHECK_JSON" >/dev/null || fail "invalid profile was not isolated: $CONFIG_CHECK_JSON"
+
+ORPHAN_CONFIG="$TMP_DIR/orphan-config.json"
+jq '.modelPolicies["openrouter/gone/model"] = {metered:true, consent:"allow"} |
+  .modelPolicies["openrouter/qwen/toggled"] = {metered:true, consent:"ask"}' "$VALID_CONFIG" > "$ORPHAN_CONFIG"
+orphan_json="$("${RUN_ENV[@]}" "$HELPER" check-config --config "$ORPHAN_CONFIG" --panel mixed)" || \
+  fail "an orphaned policy must not fail the config"
+jq -e '.ok and [.profiles[].panel] == ["mixed"] and
+  .orphanedModelPolicies == [{"model":"openrouter/gone/model","consent":"allow"}]' \
+  <<< "$orphan_json" >/dev/null || fail "orphaned policy was not reported: $orphan_json"
+
+config_check_fails 'invalid profiles: toggled' \
+  "${RUN_ENV[@]}" "$HELPER" check-config --config "$TOO_HIGH_CONSENSUS_CONFIG" --panel toggled
+jq -e '.invalidProfiles == ["toggled"] and (.profiles | length) == 1 and
+  (.profiles[0].error | contains("consensusQuorum must be an integer between 1 and the enabled unique provider count (2)"))' \
+  <<< "$CONFIG_CHECK_JSON" >/dev/null || fail "infeasible consensusQuorum was not reported: $CONFIG_CHECK_JSON"
+
+unreachable_json="$("${NO_GEMINI_ENV[@]}" "$HELPER" check-config --config "$VALID_CONFIG" --panel missing-gemini)" || \
+  fail "an unavailable CLI must not fail the config"
+jq -e '.ok and (.profiles[0] | .status == "valid" and .routes[0].availability == "unavailable" and
+  .thresholds.runnableRoutes == 0 and (.thresholds.quorumReachable | not) and
+  (.thresholds.consensusReachable | not))' <<< "$unreachable_json" >/dev/null || \
+  fail "unreachable quorum was not reported: $unreachable_json"
+
+write_policy '["codex"]'
+denied_json="$(panel_in "$POLICY_WORKSPACE" check-config --config "$VALID_CONFIG" --panel mixed)" || \
+  fail "policy denials must not fail the config"
+rm -f "$POLICY_FILE"
+jq -e '.profiles[0] |
+  ([.routes[] | select(.availability == "disabled-by-policy") | .id] == ["codex-main","qwen-a"]) and
+  (.routes[] | select(.id == "codex-main") | .policyReasons == ["work: not approved here"]) and
+  .thresholds.runnableRoutes == 2 and .thresholds.quorumReachable and
+  .thresholds.runnableProviders == 2 and (.thresholds.consensusReachable | not)' \
+  <<< "$denied_json" >/dev/null || fail "policy denials were not reported: $denied_json"
+
+built_in_json="$("${RUN_ENV[@]}" "$HELPER" check-config --config "$TMP_DIR/absent.json" --panel focused)" || \
+  fail "built-in focused needs no config file"
+jq -e '.ok and .profiles[0].source == "built-in" and .orphanedModelPolicies == []' \
+  <<< "$built_in_json" >/dev/null || fail "built-in profile was not reported: $built_in_json"
+config_check_fails 'invalid profiles: nope' "${RUN_ENV[@]}" "$HELPER" check-config --config "$VALID_CONFIG" --panel nope
+jq -e '.profiles[0].error == "panel not found: nope"' <<< "$CONFIG_CHECK_JSON" >/dev/null || \
+  fail "missing panel was not named: $CONFIG_CHECK_JSON"
+expect_failure 'config file not found' "${RUN_ENV[@]}" "$HELPER" check-config --config "$TMP_DIR/absent.json"
+expect_failure 'modelPolicies must map exact OpenRouter model IDs' "${RUN_ENV[@]}" "$HELPER" check-config \
+  --config "$INVALID_POLICY_CONFIG"
+expect_failure 'unknown check-config argument: --prompt-file' "${RUN_ENV[@]}" "$HELPER" check-config \
+  --config "$VALID_CONFIG" --prompt-file "$PROMPT"
+EDGE_CONFIG="$TMP_DIR/edge-config.json"
+jq '.profiles = {
+  focused: null,
+  "disabled bad": (.profiles["invalid-gemini-effort"] + {enabled: false}),
+  "line\nbreak": .profiles.legacy
+}' "$CONFIG" > "$EDGE_CONFIG"
+config_check_fails 'invalid profiles: focused, "disabled bad"' \
+  "${RUN_ENV[@]}" "$HELPER" check-config --config "$EDGE_CONFIG"
+jq -e '.invalidProfiles == ["focused", "disabled bad"] and
+  (.profiles[2] | .panel == "line\nbreak" and .status == "valid")' \
+  <<< "$CONFIG_CHECK_JSON" >/dev/null || fail "not all configured entries were checked"
+
+KEYRING_LOG="$TMP_DIR/keyring.log"
+printf '#!/usr/bin/env bash\nprintf "called" > "$KEYRING_LOG"\n' > "$TMP_DIR/bin/secret-api-key"
+chmod +x "$TMP_DIR/bin/secret-api-key"
+keyring_json="$("${RUN_ENV[@]}" OPENROUTER_API_KEY= SECRET_API_KEY_PROJECT=test KEYRING_LOG="$KEYRING_LOG" \
+  "$HELPER" check-config --config "$VALID_CONFIG" --panel allowed)" || fail "offline keyring report failed"
+jq -e '.profiles[0] | .openrouter.auth == "keyring-unchecked" and
+  .routes[0].availability == "keyring-unchecked" and .routes[0].consentBasis == "configured"' \
+  <<< "$keyring_json" >/dev/null || fail "offline keyring status was not reported"
+[[ ! -e "$KEYRING_LOG" && ! -s "$AGENT_LOG" && ! -s "$CURL_LOG" ]] || \
+  fail "check-config launched a credential lookup, reviewer or request"
+
 printf '%s\n' 'review-panel tests passed'

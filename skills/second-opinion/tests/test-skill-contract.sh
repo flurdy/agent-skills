@@ -96,6 +96,13 @@ for invariant in '## Opt-in route sampling' 'sha256-rank-v1' 'never replaced' 'n
   grep -Fq -- "$invariant" "$PANELS" || fail "missing sampling contract: $invariant"
 done
 grep -Fq 'sampleSeed' "$TRANSPORT" || fail 'stdin transport does not document sampling'
+for invariant in '/second-opinion check-config' 'review-panel.sh check-config' 'launches no route' 'orphanedModelPolicies' 'quorumReachable' '`/model-update-check`' 'separate explicit request'; do
+  grep -Fq -- "$invariant" "$SKILL" || fail "missing check-config invariant: $invariant"
+done
+grep -Fq '/second-opinion check-config' "$README" || fail 'readme does not document check-config'
+for invariant in '### Checking the whole configuration' 'no validation rules of' 'orphanedModelPolicies' 'consensusReachable'; do
+  grep -Fq -- "$invariant" "$PANELS" || fail "missing check-config contract: $invariant"
+done
 python3 - "$SKILL" <<'PY'
 import pathlib
 import sys

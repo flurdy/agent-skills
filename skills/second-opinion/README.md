@@ -19,6 +19,7 @@ quick-start and deliberately links to the detailed policy rather than reproducin
 | Check panel coverage | `/second-opinion review-pr 123 --agent quorum --panel focused` | Runs a named panel and reports whether enough configured routes returned. |
 | Compare panel claims | `/second-opinion validate-plan "…" --agent consensus --panel extreme` | Runs a named panel, then compares claims only if its consensus threshold is met. |
 | Hear an occasional different voice | `/second-opinion ask "…" --agent quorum --panel large --sample 1` | Randomly picks one eligible route from that panel, independent of the session's provider. |
+| Validate the panel configuration | `/second-opinion check-config` | Checks every configured profile offline, or one with `--panel`. Runs no model and spends nothing. |
 
 Use one peer for ordinary decisions. Use a panel when different provider perspectives are
 material enough to justify the extra time, review effort, and—where configured—cost.
@@ -124,6 +125,11 @@ counted. See
 [review-panels.md](references/review-panels.md) for the supported schema, built-ins, per-route
 model/effort overrides, and limits.
 
+After editing that file, run `/second-opinion check-config`. It reports each profile as valid,
+invalid or disabled, its routes with availability and OpenRouter consent basis, whether its
+thresholds are reachable on this machine, and `modelPolicies` entries no profile uses. It does not
+check that a model still exists; use `/model-update-check` for that.
+
 To keep particular models or local agents out of reviews for chosen directories, add an optional
 user-owned deny policy at `~/.agents/disabled-models.json`. Denied direct agents stop, `peer` skips
 them, and denied panel routes are reported but never run; they still count towards thresholds. See
@@ -201,7 +207,7 @@ settings are reported as `native-default`—see
 | Quorum passes but consensus is ineligible | Preserve individual opinions; the stricter `consensusQuorum` threshold was not met, so do not synthesize agreement. |
 | An OpenRouter route is `incomplete` | Inspect its visible partial response and termination diagnostics. It intentionally does not count toward quorum. |
 | OpenRouter routes were not run | Check the displayed prerequisite or consent status. Declining consent is expected to leave those routes as declined. |
-| A panel configuration is rejected | Check route IDs/models for uniqueness and use the schema in [review-panels.md](references/review-panels.md). |
+| A panel configuration is rejected | Run `/second-opinion check-config` to see which profile fails and why, then check route IDs/models for uniqueness against the schema in [review-panels.md](references/review-panels.md). |
 | Result has conflicting recommendations | Verify the disputed claims in the repository; use consensus as a structured comparison, not a tie-breaker. |
 | Context is too large or sensitive | Provide a focused, sanitized summary. Do not paste secrets or rely on silent truncation. |
 

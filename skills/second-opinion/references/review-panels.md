@@ -205,6 +205,31 @@ they authorize exact OpenRouter spend and are not route-selection configuration.
 the migrated profile before invoking any route; `legacy: false`, the intended thresholds, and the
 expected enabled route/request counts prove the migration took effect.
 
+### Checking the whole configuration
+
+`review-panel.sh check-config [--panel NAME] [--config FILE]` runs `check`, without a prompt, for
+every profile under `profiles` in file order, or only the named one. It adds no validation rules of
+its own, launches no route and sends no request. The JSON report contains:
+
+| Field | Meaning |
+|---|---|
+| `ok`, `invalidProfiles` | `ok` is false when any profile is invalid; the command then exits 1 and names them on stderr |
+| `profiles[].status` | `valid`, `invalid` (with the `check` error in `error`) or `disabled`; disabled profiles are validated but cannot run |
+| `profiles[].thresholds` | `quorum` with `enabledRoutes` and `runnableRoutes`; `consensusQuorum` with `enabledProviders` and `runnableProviders`; `quorumReachable` and `consensusReachable` |
+| `profiles[].routes` | Per route: `id`, `kind`, `agent`, `provider`, `enabled`, effective model, effort and max output tokens, `availability`, `consentBasis`, `policyReasons` |
+| `profiles[].openrouter` | `auth` and `curl` prerequisites, explaining an `unavailable` OpenRouter route |
+| `orphanedModelPolicies` | `modelPolicies` entries whose exact model no profile references, including disabled profiles and routes |
+
+A route is runnable when it is enabled, not denied by the disabled-model policy for the current
+directory, and its CLI or OpenRouter prerequisites appear present. `keyring-unchecked` routes
+count as potentially runnable if `curl` and a keyring helper/project are present; the keyring is
+never queried and those routes are not verified. An unreachable threshold or an
+orphaned policy is reported without failing the command: the first depends on this machine, the
+second is unused configuration. A file rejected as a whole (invalid JSON, version, or
+`modelPolicies`) fails before any profile is read. With `--panel`, a missing config file still
+allows the built-in `focused`; without it, a missing file is an error. Model existence, catalog and
+successor checks are out of scope here and belong to `/model-update-check`.
+
 ## Route overrides
 
 Panel routes use unambiguous per-route overrides:
