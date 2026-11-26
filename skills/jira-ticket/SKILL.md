@@ -5,7 +5,7 @@ allowed-tools: "Read,AskUserQuestion,ToolSearch,jira_issue,jira_get_issue,mcp__j
 model-tier: economy
 model: haiku
 effort: medium
-version: "1.3.0"
+version: "1.4.0"
 author: "flurdy"
 ---
 
@@ -45,7 +45,7 @@ For the verified generic `mcp__jira__jira_get` adapter, this request is supporte
 
 ```text
 path: /rest/api/3/issue/{ticketNumber}
-jq: "{key: key, summary: fields.summary, type: fields.issuetype.name, description: fields.description}"
+jq: "{key: key, summary: fields.summary, type: fields.issuetype.name, status: fields.status.name, description: fields.description}"
 ```
 
 No search match means **unavailable for this run**; it does not prove the server is unconfigured.
@@ -80,6 +80,7 @@ Provide the user with:
 - Ticket key (e.g., `SP-123`)
 - Summary
 - Issue type
+- Status
 - Suggested branch prefix based on type
 - Description (if available and requested)
 
@@ -89,6 +90,7 @@ Provide the user with:
 Ticket: SP-123
 Summary: Add user authentication
 Type: Story
+Status: In Progress
 Suggested prefix: feat
 Branch name: feat/SP-123-add-user-authentication
 ```

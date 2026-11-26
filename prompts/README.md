@@ -34,6 +34,18 @@ source without invoking it. If there is no readable match or more than one disti
 response reports that instead of guessing. Ordinary `/about <id-or-name>` still orients on
 an issue, pull request, branch, worktree, Git ref, or stash.
 
+## Orient on a Bead or Jira issue
+
+- `/about mycode-abc` (or `/about frontend:mycode-abc`) orients on one Bead.
+- `/about ABC-123` orients on one Jira issue.
+
+Both give a short, read-only answer from a fresh lookup: what it is, its recorded status and
+blockers, requirements and links where the record has them, and a next step. A Bead is read only
+from the store that `next-select resolve` proves owns it; ambiguous, unavailable and not-found
+results are reported as such, not guessed. Jira uses the [jira-ticket](../skills/jira-ticket/SKILL.md)
+lookup and reports when no reader is available. Nothing is claimed, updated or transitioned.
+For a completion dashboard use [outstanding-work](../skills/outstanding-work/SKILL.md) instead.
+
 ## Message drafting
 
 `/draft-message` turns supplied context or a rough draft into 1–3 short, natural sentences,
