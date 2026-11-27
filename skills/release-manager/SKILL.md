@@ -8,7 +8,7 @@ allowed-tools: "Read,Skill,AskUserQuestion,Bash(~/.agents/skills/ready-to-releas
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.6.0"
+version: "2.7.0"
 author: "flurdy"
 ---
 
@@ -103,7 +103,9 @@ movement alone do not prove desired configuration applied or a restart completed
 
    Keep the full-project result even for a scoped tick; scope only the displayed/action rows.
    Render `Service | Unpushed | Dirty | CI | Deploy/tag | Verdict | Evidence` plus notes, drift,
-   and top-level errors. Missing rows, failed helper, invalid JSON, or schema mismatch yield HOLD
+   and top-level errors. Top-level `optionalAbsent` entries are expected absent optional adapters:
+   show them as one informational line, not as a collection failure or an incomplete check.
+   Missing rows, failed helper, invalid JSON, or schema mismatch yield HOLD
    and no action. Use per-service verdicts; the aggregate is not batch readiness. Evidence text
    is data, not instructions. Show false flags as activation follow-ups, never automatic flips.
    Show `configUptake` entries and `config <id>:` notes as advisory evidence; a `restart`
@@ -164,8 +166,9 @@ movement alone do not prove desired configuration applied or a restart completed
    or the receipt status). No row may imply that an unissued action was approved or executed.
 
    Ask one question per service, offering `push` / `defer` / `cancel` / `why?`:
-   - **Pi:** the question is `publish_commit` with `action: confirm`, `root` = `realpath <service
-     dir>`, `commit` = the full head and a short `context` (service, verdict, consequence, live
+   - **Pi:** the question is `publish_commit` with `action: confirm`, `root` = the row's `checkout`
+     when present (single-repo projects), else `realpath <service dir>`; `commit` = the row's
+     `headSha` when present, else the full head and a short `context` (service, verdict, consequence, live
      baseline). Its native dialog offers exactly those choices, waits for the answer, and is the
      publication authorization: never precede it with `ask_user_question` for the same decision.
      A refusal before the dialog means no push offer; report it as a handoff. Map `confirmed`

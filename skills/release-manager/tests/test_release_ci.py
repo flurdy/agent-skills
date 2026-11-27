@@ -303,6 +303,26 @@ class ReleaseCiTest(unittest.TestCase):
         self.assertEqual("unknown", rows(mismatched_ref.stdout)[0][1])
         self.assertEqual("ref-mismatch", rows(mismatched_ref.stdout)[0][6])
 
+    def test_declared_single_repo_service_resolves_to_the_project_root(self):
+        sha = self.create_service("app")
+        project = self.root / "app"
+        (project / "docs").mkdir()
+        manifest = project / "docs" / "release-manifest.yaml"
+        self.write_command("gh", f"""
+            #!/usr/bin/env python3
+            import json
+            print(json.dumps({{"total_count": 1, "workflow_runs": [{{"head_sha": "{sha}", "head_branch": "main",
+                "status": "completed", "conclusion": "success", "html_url": "https://github.com/acme/app/actions/runs/1"}}]}}))
+            """)
+        env = {"RELEASE_PROJECT_ROOT": str(project), "GH_HOST": ""}
+        manifest.write_text("ci:\n  provider: github-actions\n", encoding="utf-8")
+        self.assertEqual("no-checkout", rows(self.run_ci("app", env=env).stdout)[0][6])
+        for invalid in ("single_repo:\n  service: app\n  extra: 1\n", "single_repo:\n  service: other\n"):
+            manifest.write_text("ci:\n  provider: github-actions\n" + invalid, encoding="utf-8")
+            self.assertEqual("no-checkout", rows(self.run_ci("app", env=env).stdout)[0][6], invalid)
+        manifest.write_text("ci:\n  provider: github-actions\nsingle_repo:\n  service: app\n", encoding="utf-8")
+        self.assertEqual(["app", "success", "main", sha, sha], rows(self.run_ci("app", env=env).stdout)[0][:5])
+
     def test_github_actions_uses_the_known_default_github_host(self):
         self.create_service("api", remote="git@ghe.example.com:acme/api.git")
         self.write_manifest("github-actions")

@@ -356,7 +356,7 @@ test-ready-to-merge:
 	@python3 -m unittest discover -s skills/ready-to-merge/tests -p 'test_default_sync.py'
 
 test-ready-to-release:
-	@python3 -m unittest discover -s skills/ready-to-release/tests -p 'test_release_gates.py'
+	@python3 -m unittest discover -s skills/ready-to-release/tests -p 'test_*.py'
 	@bash skills/ready-to-release/tests/test-skill-contract.sh
 
 test-release-ci:

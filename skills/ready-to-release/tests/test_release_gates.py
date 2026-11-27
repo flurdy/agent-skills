@@ -348,7 +348,13 @@ class ReleaseGatesTests(AuthorityTestCase):
     def test_optional_adapter_absence_and_unmanaged_order_stay_visible(self):
         data = snapshot()
         result = self.run_snapshot(data)
-        self.assertTrue(any("contracts:" in error for error in result["errors"]))
+        self.assertEqual(result["errors"], [], "expected optional absence is not a collection failure")
+        self.assertEqual(result["optionalAbsent"], ["contracts: no adapter"])
+        self.assertEqual(result["services"][0]["verdict"], "READY")
+        pact = copy.deepcopy(data)
+        pact["order"] = evidence("---SOURCE---\nprovider=pact\ngraph=live\n---GRAPH---\nweb: []\n---DRIFT---\nstatus: ok\n")
+        gate = self.web(pact)["gates"]["contracts"]
+        self.assertEqual(gate, {"result": "hold", "evidence": ["contract-check adapter missing for a known contract relationship"]})
         data["order"]["text"] = data["order"]["text"].replace("provider=none", "provider=pact").replace("graph=none", "graph=live").replace("status: not-applicable", "status: unmanaged (no release manifest)")
         self.assertIn("status: unmanaged (no release manifest)", self.run_snapshot(data)["drift"])
 

@@ -13,7 +13,9 @@ import sys
 from urllib.parse import quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-status" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ready-to-release" / "scripts"))
 from github_remote import default_github_host  # noqa: E402
+from single_repo import parse_declaration  # noqa: E402
 
 
 PROVIDERS = {"circleci", "github-actions", "cloud-build", "none"}
@@ -184,8 +186,17 @@ def circleci_vcs(repo: Repository) -> str | None:
     return {"github.com": "gh", "bitbucket.org": "bb"}.get(repo.host or "")
 
 
-def repository(root: Path, service: str, git: str) -> Repository:
-    checkout = root / service
+def single_repo_service(manifest: Path) -> str | None:
+    """A valid single_repo declaration names the one service whose checkout is the project root."""
+    try:
+        declaration = parse_declaration(manifest.read_text(encoding="utf-8")) if manifest.is_file() else None
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return declaration["service"] if declaration else None
+
+
+def repository(root: Path, service: str, git: str, root_service: str | None = None) -> Repository:
+    checkout = root if service == root_service else root / service
     if not checkout.is_dir() or not git_value(git, checkout, "rev-parse", "--git-dir"):
         return Repository(service=service, reason="no-checkout")
 
@@ -792,7 +803,8 @@ def main() -> int:
     provider, all_settings = parse_ci_config(manifest)
     git = command_name("RELEASE_CI_GIT", "git")
     if command_available(git):
-        repositories = [repository(root, service, git) for service in args]
+        root_service = single_repo_service(manifest)
+        repositories = [repository(root, service, git, root_service) for service in args]
     else:
         repositories = [Repository(service=service, reason="missing-git") for service in args]
 

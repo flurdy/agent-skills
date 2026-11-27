@@ -8,7 +8,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/ready-to-release/scripts/release-gate
 model-tier: economy
 model: sonnet
 effort: high
-version: "2.2.1"
+version: "2.3.0"
 author: "flurdy"
 ---
 
@@ -42,13 +42,20 @@ fall back to independent Git/CI/deployment commands. No local-test override for 
 [Evidence contract](references/evidence-contract.md) defines adapters, supported policy syntax,
 missing-evidence behavior, and fixture evaluation. This contract also serves `/release-status` and
 `/release-manager`. Missing project adapters are a setup handoff, never an instruction to repair
-symlinks during a readiness check.
+symlinks during a readiness check. A single-repo project instead declares `single_repo:` in its
+manifest ([single-repo projects](references/evidence-contract.md#single-repo-projects)).
+
+For a setup question, run `release-gates --check-setup` and render its `status`
+(`not-configured`, `configured` or `broken`) with each reason. It checks static setup only and
+contacts no provider or cluster, so `configured` does not prove CI or deployment evidence works.
 
 ## Output
 
 Render the returned service's `gates` as one table: `Gate | Result | Evidence`.
 Map `pass` → `✅ pass`, `hold` → `⏳ hold`, `block` → `❌ block`, `na` → `➖ N/A`.
-Include the observation time, `notes`, and any top-level `errors`. Render any `configUptake`
+Include the observation time, `notes`, and any top-level `errors`. Show top-level
+`optionalAbsent` entries as one informational line: an expected absent optional adapter is not a
+collection failure. Render any `configUptake`
 entries below the table as advisory lines (`id`, `state`, desired/applied/effective revisions,
 `evidence`): they never change the verdict. A `maintenance.restart` entry is a handoff to
 `/release-maintenance restart <service>`, not an action; `unknown` is not uptake. Treat evidence

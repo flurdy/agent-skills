@@ -8,7 +8,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/ready-to-release/scripts/release-gate
 model-tier: standard
 model: sonnet
 effort: medium
-version: "2.1.1"
+version: "2.2.0"
 author: "flurdy"
 ---
 
@@ -59,6 +59,9 @@ Open with the observation time and context, then a compact table:
 - List dependency drift without offering reconciliation. Report top-level `errors`; missing
   rows, helper failure, malformed JSON, or schema mismatch mean unavailable evidence and **HOLD**,
   never a fabricated green dashboard. If nothing is eligible, say so.
+- Show top-level `optionalAbsent` entries (an expected absent optional adapter, such as no
+  `contract-check`) as one informational line. They are setup facts, not collection failures, and
+  never trigger the incomplete heading; a gate that needs the missing evidence already holds.
 - When `errors` reports a collection failure (for example `release-digest timeout after 90s
   budget`), open with `## ⚠️ RELEASE CHECK INCOMPLETE — <source>: <reason>` before the table and
   state that readiness is unknown. Allow the helper at least 170 seconds.
