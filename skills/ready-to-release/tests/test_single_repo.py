@@ -167,7 +167,7 @@ class SingleRepoProjectTests(unittest.TestCase):
         self.assertEqual(self.row(self.run_gates(env={"TEST_CONCLUSION": "failure"}))["verdict"], "NOT READY")
         self.write_status(json.loads(SETTLED) | {"settled": False})
         self.assertEqual(self.row(self.run_gates())["gates"]["deployment"]["result"], "hold")
-        for payload, code in (("{}", 0), (SETTLED, 3)):
+        for payload, code in (("{}", 0), (SETTLED, 3), (json.loads(SETTLED) | {"image": "quay.io/acme/app:latest"}, 0)):
             with self.subTest(payload=payload, code=code):
                 self.write_status(payload, code)
                 gate = self.row(self.run_gates())["gates"]["deployment"]

@@ -18,6 +18,11 @@ One invocation is one attended tick. Readiness is advisory; a `READY` result is 
 push. One immediate explicit answer authorizes one visible command, never a batch or a later tick.
 For a passive dashboard use `/release-status`; `/watch-release` schedules this skill unchanged.
 
+Use this workflow only when managed release checks are explicitly requested. A request for a
+plain Git push is not a request to run this manager. It still requires attended exact-commit
+confirmation and disclosure of any production deployment triggered by the push. Never switch
+a held or unconfigured managed release to a plain push as a fallback.
+
 ## Usage
 
 ```text

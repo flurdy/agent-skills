@@ -119,6 +119,8 @@ def status_evidence(text):
         deploy = "unknown"
     image = status.get("image")
     tag = image_tag(image) if isinstance(image, str) else "-"
+    if tag == "-" and deploy != "rolling":
+        deploy = "unknown"
     context = status.get("context")
     return deploy, tag, context if isinstance(context, str) and TOKEN.fullmatch(context) else "-"
 
