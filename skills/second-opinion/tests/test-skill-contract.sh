@@ -103,6 +103,9 @@ grep -Fq '/second-opinion check-config' "$README" || fail 'readme does not docum
 for invariant in '### Checking the whole configuration' 'no validation rules of' 'orphanedModelPolicies' 'consensusReachable'; do
   grep -Fq -- "$invariant" "$PANELS" || fail "missing check-config contract: $invariant"
 done
+for invariant in '## Investigation follow-up' 'at most **one** investigation' 'never create, update or claim a bead' 'to `/triage`, which owns store resolution' 'finish reason `length`' 'declined OpenRouter consent' 'Do not read other sessions' 'Never include prompts, responses'; do
+  grep -Fq -- "$invariant" "$SKILL" || fail "missing investigation follow-up invariant: $invariant"
+done
 python3 - "$SKILL" <<'PY'
 import pathlib
 import sys

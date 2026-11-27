@@ -5,7 +5,7 @@ allowed-tools: "Read,Edit(//tmp/**/second-opinion.*/**),Bash(claude -p * --tools
 model-tier: standard
 model: sonnet
 effort: high
-version: "3.13.0"
+version: "3.14.0"
 author: "flurdy"
 ---
 
@@ -506,3 +506,27 @@ claims; repeated unsupported claims remain invalid.
 - Never count an `incomplete` OpenRouter result toward quorum or describe the completion contract as
   semantic validation.
 - A partial panel is partial coverage, not a complete panel.
+
+## Investigation follow-up
+
+After presenting a direct or panel run, suggest at most **one** investigation in the final `Next`
+line when route problems point to something worth fixing rather than a one-off. This is a
+suggestion only: never create, update or claim a bead from this skill. If the user agrees, hand off
+to `/triage`, which owns store resolution, duplicates and its own approval.
+
+Suggest one when any of these hold:
+
+- an `error`, `incomplete` or `missing` route cost the run its quorum or consensus eligibility;
+- an OpenRouter route was `incomplete` with finish reason `length` (its output-token cap was hit);
+- the same route timed out or failed again, as already visible in this session;
+- the cause is configuration: invalid profile or disabled-model policy, a configured CLI or
+  OpenRouter prerequisite that is absent, or a rejected model, effort or parameter.
+
+Do not suggest one for `disabled` or `disabled-by-policy` routes, declined OpenRouter consent,
+unselected sampled routes, or a single timeout or transient error while coverage was still met.
+Do not read other sessions or history to prove repetition.
+
+Cover every cause in one suggestion, not one per route: profile, route IDs, statuses, reason class
+(timeout, token cap, auth, model rejection, configuration) and the relevant limit or timeout.
+Never include prompts, responses, tool output or credentials. The suggestion never retries,
+substitutes or reconfigures a route, and never edits configuration.
