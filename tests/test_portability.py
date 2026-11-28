@@ -177,6 +177,23 @@ class ResourceSelectionTests(unittest.TestCase):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_tracking_sweep_collects_stored_status_even_in_quick_mode(self):
+        sweep = skill("tracking-sweep")
+        common, full = sweep.split("In full mode only:", 1)
+        commands = re.findall(r"^bd .+$", common, re.M)
+        for status in ("open", "in_progress", "deferred"):
+            self.assertIn(f"bd -C <directory> list --readonly --status={status} --limit=0 --flat --json", commands)
+        for command in commands + re.findall(r"^bd .+$", full, re.M):
+            self.assertIn("-C <directory>", command)
+            self.assertIn("--readonly", command)
+            self.assertNotRegex(command, r"\b(ready|memories|undefer)\b")
+
+    def test_tracking_sweep_parking_evidence_boundaries(self):
+        contract = " ".join(skill("tracking-sweep").split())
+        for boundary in ("explicit ticket link", "not a parking link", "reminder to review the awaited event",
+                         "Memory keywords alone never suppress or downgrade drift", "withhold absence-based findings"):
+            self.assertIn(boundary, contract)
+
     def test_status_skills_use_narrow_api_wrappers(self):
         wrappers = {
             "circleci-status": ("status.sh", "logs.sh"),

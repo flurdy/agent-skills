@@ -1,11 +1,11 @@
 ---
 name: tracking-sweep
 description: Portfolio-wide drift sweep across Jira, beads, and GitHub PRs — flags status drift, orphan work, parent-moved beads, and stale items. Read-only; use for a "where is everything" reconciliation, unlike /landscape's passive snapshot.
-allowed-tools: "Bash(git rev-parse:*), Bash(~/.agents/skills/next/scripts/next-select:*), Bash(bd list:*), Bash(bd show:*), Bash(bd memories:*), Bash(bd ready:*), Bash(bd stale:*), Bash(bd orphans:*), Bash(date:*), Bash(grep:*), Bash(awk:*), Bash(sort:*), Bash(uniq:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/tracking-sweep/scripts/gh-pr-per-ticket.sh:*), mcp__jira__jira_get"
+allowed-tools: "Bash(git rev-parse:*), Bash(~/.agents/skills/next/scripts/next-select:*), Bash(bd -C * list --readonly:*), Bash(bd -C * stale --readonly:*), Bash(bd -C * orphans --readonly:*), Bash(date:*), Bash(grep:*), Bash(awk:*), Bash(sort:*), Bash(uniq:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/tracking-sweep/scripts/gh-pr-per-ticket.sh:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.1.2"
+version: "0.2.0"
 author: "flurdy"
 ---
 
@@ -72,18 +72,22 @@ registered repository too.
 Read-only. In local mode (`workspace: false`) the single `local` store is the portfolio. At a
 workspace root iterate every entry with `usable: true` and prefix each bead in the report with
 its `repository`; list stores with `usable: false` under Failure modes with their `error` rather
-than silently narrowing the sweep. For each in-scope `directory`:
+than silently narrowing the sweep. Query each distinct owning `directory` once (workspace-owned
+members share the workspace store). In both full and quick mode:
 
 ```bash
-bd -C <directory> list --status=in_progress
-bd -C <directory> list --status=open
-bd -C <directory> memories                     # for parking notes
+bd -C <directory> list --readonly --status=in_progress --limit=0 --flat --json
+bd -C <directory> list --readonly --status=open --limit=0 --flat --json
+bd -C <directory> list --readonly --status=deferred --limit=0 --flat --json
 ```
 
-In `quick` mode skip:
+A failed read or malformed result is **unknown**, not an empty list. Name the store and
+status in the report; retain known rows, but do not infer absence from incomplete coverage.
+
+In full mode only:
 ```bash
-bd -C <directory> stale                         # >14d no activity
-bd -C <directory> orphans                       # broken dependencies
+bd -C <directory> stale --readonly
+bd -C <directory> orphans --readonly
 ```
 
 ### 3. Fetch PRs (hybrid — org-wide + per-ticket)
@@ -117,7 +121,7 @@ In `quick` mode, **skip 3b** — fall back to whatever's in 3a's 28-day window. 
 
 ### 4. Extract ticket keys
 
-For each PR from step 3a (title + branch name where available) and each bead (title + description), extract Jira keys with regex `[A-Z]+-[0-9]+`. Build three maps:
+For each PR from step 3a (title + branch name where available) and each bead (Jira external reference, title and description), extract Jira keys with regex `[A-Z]+-[0-9]+`. Build three maps:
 
 - `pr_by_key`: ticket-key → list of PRs. **Merge** the per-ticket results from 3b (authoritative for counts) with any extra PRs from 3a not yet captured.
 - `bead_by_key`: ticket-key → list of beads
@@ -125,9 +129,16 @@ For each PR from step 3a (title + branch name where available) and each bead (ti
 
 PRs from 3a with no extractable key go into `orphans` (used by Rule B). Beads with no extractable key likewise.
 
-### 5. Read parking notes
+### 5. Identify deferred work
 
-Run `bd memories` and look for entries that mention parked work (keywords: `park`, `paused`, `behind`, `waiting on`, `intentional hold`). Build a `parked_keys` set of ticket keys mentioned in parking memories. These suppress drift findings — see the "Parking" rule below.
+Use the stored `deferred` status, not a date or a memory keyword. For parking, require an
+explicit ticket link: a matching Jira key or browse URL in `external_ref`, or a title or
+description identifying the ticket as the work this bead tracks. Match whole keys; a mention
+of another ticket as a blocker, a shared parent, or a similar title is not a parking link.
+
+Report the owning repository, bead ID and `defer_until` when present. Undated deferrals
+are still deferred. An elapsed timezone-aware wake date is a reminder to review the awaited
+event, not evidence it happened. Never wake, close or reclassify the bead.
 
 ### 6. Detect drift
 
@@ -137,6 +148,7 @@ Apply each rule. For each finding, record severity (❌ blocker / ⚠️ warning
 
 For each Jira ticket assigned to you:
 
+- Evaluate absence-based rules only with complete relevant reads and apply Rule E to linked deferred work before recommending any transition.
 - Status is **In Progress** but **all** linked PRs are merged AND **no** in_progress bead references it AND **no** open bead references remaining work → ⚠️ "Likely complete; transition to Test/Review or Done."
 - Status is **In Progress** but no PRs and no in_progress beads reference it → ⚠️ "Marked In Progress but no active work — start, reassign, or move back to Ready."
 - Status is **Backlog / Ready to Work** but a bead is `in_progress` for it OR a PR is open for it → ⚠️ "Move to In Progress."
@@ -162,13 +174,18 @@ Open beads referencing a Jira key that doesn't exist (404) → ❌ "Bead referen
 
 `bd stale` output → ℹ️ "Bead has had no activity in N days — close, defer, or progress."
 
-`bd orphans` output → ❌ "Bead has a broken dependency — fix or close."
+`bd orphans` output → ℹ️ "A commit references this unfinished bead — check whether work remains." A commit reference is not proof of completion.
 
 #### Rule E — Parking suppression
 
-Before emitting any Status-mismatch finding from Rule A: check `parked_keys` from step 5. If the ticket key appears in a parking memory, **suppress** the finding and instead list it under "✅ Honoured parking" with a one-line note quoting the memory.
+A linked deferred bead is unfinished work, not an active claim. If it explains an apparent
+lack of activity or remaining work, show it under **Honoured parking** instead of recommending
+a restart or completion. Apply this to the explained finding only: an open PR against a
+Ready ticket, for example, is still drift even if a follow-up is deferred. A Done ticket
+with a deferred remainder needs reconciliation, not automatic closure.
 
-Be conservative: only suppress if the parking note clearly names the ticket. If the memory is vague, still emit the finding but mark severity as ℹ️ and add "_Possibly parked — check memory_".
+Memory keywords alone never suppress or downgrade drift. If a needed Beads read is unknown,
+withhold absence-based findings rather than reporting parking or alignment.
 
 ### 7. Render report
 
@@ -179,18 +196,18 @@ Always render the **assigned-tickets reference table first**, then the drift sec
 ```markdown
 ## Tracking Sweep — {YYYY-MM-DD HH:MM}
 
-**Scope:** {N} Jira tickets · {M} beads (in_progress/open) · {K} PRs (open + last 28d, plus per-ticket history in full mode)
+**Scope:** {N} Jira tickets · {M} beads (in_progress/open/deferred) · {K} PRs (open + last 28d, plus per-ticket history in full mode)
 
 ### 📋 Assigned Jira tickets
 
 Mirror the column style of `/landscape`'s Jira table, extended with two cross-reference columns — **PRs** and **Beads** — which are the unique value of this skill.
 
-| Sprint | Key | Type | Pri | Status | Updated | PRs (open/merged) | Beads (in_p/open) | Summary |
+| Sprint | Key | Type | Pri | Status | Updated | PRs (open/merged) | Beads (in_p/open/deferred) | Summary |
 |--------|-----|------|-----|--------|---------|-------------------|-------------------|---------|
-| Sprint 42 | [AB-649](…) | Task | P3 | Code Review | 2h | 1 / 9 | 0 / 0 | FE \| Ensure Session Id… |
-| Sprint 42 | [AB-1107](…) | Task | P1 | In Progress | 3h | 0 / 3 | 0 / 0 | FE \| Add analytics events… |
-| Sprint 41 | [AB-1121](…) | Task | P2 | Code Review | 7d | 0 / 0 | 0 / 0 | FE \| Send Device ID & Session ID… |
-| — | [AB-678](…) | Task | P2 | Ready to Work | 4d | 0 / 0 | 0 / 0 | BE \| Update API Headers |
+| Sprint 42 | [AB-649](…) | Task | P3 | Code Review | 2h | 1 / 9 | 0 / 0 / 0 | FE \| Ensure Session Id… |
+| Sprint 42 | [AB-1107](…) | Task | P1 | In Progress | 3h | 0 / 3 | 0 / 0 / 0 | FE \| Add analytics events… |
+| Sprint 41 | [AB-1121](…) | Task | P2 | Code Review | 7d | 0 / 0 | 0 / 0 / 0 | FE \| Send Device ID & Session ID… |
+| — | [AB-678](…) | Task | P2 | Ready to Work | 4d | 0 / 0 | 0 / 0 / 0 | BE \| Update API Headers |
 ```
 
 Table rules:
@@ -200,7 +217,7 @@ Table rules:
 - **Pri**: shortened — `P1 Critical` → `P1`, `P2 High` → `P2`, etc.
 - **Updated**: relative time (`2h`, `4d`).
 - **PRs (open/merged)**: all PRs filed against this ticket key across the org (per-ticket search in step 3b — no time limit; in `quick` mode falls back to the 28-day window).
-- **Beads (in_p/open)**: beads referencing this key.
+- **Beads (in_p/open/deferred)**: beads referencing this key; mark incomplete counts unknown rather than zero.
 - **Summary**: truncated to ~50 chars.
 - Rows whose counts are all zero are still listed — often where drift hides.
 
@@ -240,7 +257,7 @@ Group by category if more than 3 items:
 - {Lower-priority observations.}
 
 ### ✅ Honoured parking
-- **AB-1107, AB-1344** — parked behind AB-649 cookie work (per memory `regularly-cross-check-jira-ticket-status-against-beads`).
+- **ABC-123** — `example:example-xyz` is deferred pending vendor confirmation; no wake date.
 
 ---
 
@@ -250,7 +267,7 @@ Group by category if more than 3 items:
 
 Drift findings should reference the table by key (e.g. "AB-1121"), letting the user glance up to see the full row rather than restating context.
 
-If there's no drift at all:
+Only when coverage is complete and there are no drift findings or parking reminders:
 
 ```markdown
 ## Tracking Sweep — {YYYY-MM-DD HH:MM}
@@ -264,7 +281,7 @@ If there's no drift at all:
 - **Store-qualified.** Every `bd` read names its store with `-C <directory>`; a recommendation that names a bead names its repository too, so the user acts in the right store.
 - **Don't restate matches.** A ticket whose status matches its beads/PRs is uninteresting. Skip it.
 - **Don't speculate beyond the data.** "Marked In Progress but no work" is fine. "User abandoned this" is not.
-- **Honour parking.** Always check `bd memories` for parking notes before flagging status drift on a ticket. If parked, list under "Honoured parking" instead of "Drift."
+- **Honour explicit deferrals.** Use the linked lifecycle records from step 5.
 - **Defer to tracking-auditor for branch-level depth.** If a single branch looks suspicious (e.g. an open PR with significant scope concerns), suggest invoking `tracking-auditor` rather than analysing the diff here.
 - **Be fast.** This is a sweep, not an investigation. If a check needs >30s of digging (e.g. fetching every PR's individual reviews), defer it to `/pr-status`.
 - **Each section is independent.** A failed Jira fetch must not break the beads or PR sections. Render `_Jira unavailable_` and continue.
@@ -272,5 +289,5 @@ If there's no drift at all:
 ## Failure modes
 
 - **No Jira MCP**: skip Rules A and the parking-suppression check that depends on it. Render `_Jira MCP not configured — skipping Jira drift checks._`. Beads and PR drift checks still run.
-- **No beads (`bd` missing or no `.beads/` dir)**: skip Rules C, D, and the parking-suppression memory lookup. Run Rules A and B only.
+- **Unavailable Beads data**: disclose the gap. Skip findings that need missing data, including claims of no active or deferred work; independent checks can still run.
 - **Not in a git repo / no `gh`**: skip Rule B and PR-related parts of Rule A. Run Jira+beads checks only.
