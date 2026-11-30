@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+SCRIPT = Path(__file__).parents[2] / "pr-review-requests/scripts/channel-requests.py"
+SPEC = importlib.util.spec_from_file_location("channel_requests", SCRIPT)
+CHANNEL = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = CHANNEL
+SPEC.loader.exec_module(CHANNEL)
+COLLECTOR = CHANNEL.load_collector()
+
+TODAY = date(2026, 7, 30)
+CONFIG = {"label": "Squad", "threadPattern": "^example PR", "command": ["chat", "messages"]}
+
+
+def at(hour: int, day: int = 30) -> str:
+    return datetime(2026, 7, day, hour).astimezone().isoformat()
+
+
+def message(identity, root, content, hour=10, day=30, **extra):
+    return {"id": identity, "threadRootId": root, "timestamp": at(hour, day),
+            "sender": extra.pop("sender", "Alice"), "content": content, **extra}
+
+
+MESSAGES = [
+    message("1", "1", "example PR 🧵", hour=9),
+    message("2", "1", "Please look https://github.com/acme/widgets/pull/42/files thanks",
+            reactions=[{"fromMe": True}]),
+    message("3", "1", "<p>nudge https://github.com/acme/widgets/pull/42</p>", hour=11, sender="Bob"),
+    message("4", "4", "example PR", hour=12),
+    message("5", "4", "https://ghe.example.com/acme/tools/pull/7", fromMe=True),
+    message("6", "6", "lunch?", hour=12),
+    message("7", "6", "https://github.com/acme/widgets/pull/99"),
+    message("8", "8", "example PR", hour=9, day=29),
+    message("9", "8", "https://github.com/acme/widgets/pull/98", day=29),
+]
+
+
+class ThreadSelectionTest(unittest.TestCase):
+    def test_scans_every_matching_root_posted_today_only(self):
+        threads, mentions = CHANNEL.thread_asks(CONFIG, MESSAGES, TODAY)
+        self.assertEqual(["1", "4"], [thread["rootId"] for thread in threads])
+        self.assertEqual([42, 42, 7], [mention["number"] for mention in mentions])
+
+    def test_groups_asks_per_pull_request_with_bounded_gist(self):
+        _, mentions = CHANNEL.thread_asks(CONFIG, MESSAGES, TODAY)
+        asks = CHANNEL.group_mentions(mentions, COLLECTOR.qualified)
+        widget = asks["acme/widgets#42"]
+        self.assertEqual((2, ["Alice", "Bob"]), (widget["askCount"], widget["askers"]))
+        self.assertEqual("nudge", widget["gist"])
+        self.assertFalse(widget["reactedByMe"])
+        self.assertTrue(asks["ghe.example.com/acme/tools#7"]["postedByMe"])
+
+    def test_gist_strips_controls_and_truncates(self):
+        text = CHANNEL.plain_text("\x1b[31m" + "x" * 200)
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(CHANNEL.GIST_LENGTH, len(CHANNEL.gist(text)))
+
+
+class ConfigTest(unittest.TestCase):
+    def write(self, manifest):
+        directory = Path(tempfile.mkdtemp())
+        (directory / "workspace.json").write_text(json.dumps(manifest))
+        nested = directory / "repos" / "one"
+        nested.mkdir(parents=True)
+        return nested
+
+    def test_unconfigured_workspace_is_not_an_error(self):
+        result = CHANNEL.collect(None, 5, self.write({"version": 1}))
+        self.assertEqual((False, []), (result["configured"], result["errors"]))
+
+    def test_rejects_shell_string_command(self):
+        start = self.write({"reviewChannels": [{**CONFIG, "command": "chat messages"}]})
+        with self.assertRaises(CHANNEL.ChannelError):
+            CHANNEL.collect(None, 5, start)
+
+
+class CollectTest(unittest.TestCase):
+    def run_collect(self, previous, snapshots):
+        directory = Path(tempfile.mkdtemp())
+        (directory / "workspace.json").write_text(json.dumps({"reviewChannels": [CONFIG]}))
+        listing = subprocess.CompletedProcess([], 0, json.dumps(
+            {"data": MESSAGES, "metadata": {"has_more": False}}), "")
+
+        class Client:
+            def __init__(self, host=None, timeout=0):
+                self.host = host
+
+            def viewer_login(self):
+                return "me"
+
+            def fetch_repository(self, repository, numbers, **_):
+                return [snapshots[(self.host, repository, number)] for number in numbers]
+
+        with mock.patch.object(CHANNEL.subprocess, "run", return_value=listing) as run, \
+                mock.patch.object(CHANNEL, "load_collector", return_value=COLLECTOR), \
+                mock.patch.object(COLLECTOR, "GhClient", Client), \
+                mock.patch.object(COLLECTOR, "known_github_hosts",
+                                  return_value=frozenset({"github.com", "ghe.example.com"})), \
+                mock.patch.object(CHANNEL, "datetime") as clock:
+            clock.now.return_value.astimezone.return_value.date.return_value = TODAY
+            clock.fromisoformat = datetime.fromisoformat
+            result = CHANNEL.collect(previous, 5, directory)
+        self.assertEqual(["chat", "messages", "--since", "2026-07-30", "--limit", "200"],
+                         run.call_args.args[0])
+        return result
+
+    SNAPSHOTS = {
+        (None, "acme/widgets", 42): {"number": 42, "author": "alice", "state": "OPEN",
+                                     "viewerReviews": [], "headSha": "a"},
+        ("ghe.example.com", "acme/tools", 7): {"number": 7, "author": "ME", "state": "MERGED",
+                                               "merged": True, "viewerReviews": []},
+    }
+
+    def test_enriches_marks_own_and_separates_ended(self):
+        result = self.run_collect(None, self.SNAPSHOTS)
+        self.assertTrue(result["baseline"])
+        self.assertEqual(["acme/widgets#42"], [ask["key"] for ask in result["asks"]])
+        self.assertEqual(["ghe.example.com/acme/tools#7"], [ask["key"] for ask in result["ended"]])
+        self.assertTrue(result["ended"][0]["own"])
+        self.assertEqual([], result["newAsks"])
+
+    def test_new_asks_are_unseen_messages_after_baseline(self):
+        result = self.run_collect({"seenMessages": ["2"]}, self.SNAPSHOTS)
+        self.assertEqual([{"key": "acme/widgets#42", "messageIds": ["3"],
+                           "askers": ["Alice", "Bob"], "lastAskedAt": at(11)}],
+                         result["newAsks"])
+
+
+class EnterpriseQueryTest(unittest.TestCase):
+    def test_enterprise_host_queries_omit_enterprise_team_fragment(self):
+        query = COLLECTOR.PULL_REQUEST_FIELDS
+        self.assertIn("EnterpriseTeam", COLLECTOR.GhClient()._graphql(query))
+        self.assertNotIn("EnterpriseTeam", COLLECTOR.GhClient(host="ghe.example.com")._graphql(query))
+
+
+if __name__ == "__main__":
+    unittest.main()
