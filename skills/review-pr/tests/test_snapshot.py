@@ -898,6 +898,44 @@ class SnapshotContractTest(unittest.TestCase):
         self.assertIn(("files", "unavailable"), kinds)
         self.assertIn(("feedback", "truncated"), kinds)
 
+    def test_truncated_closed_feedback_is_a_limitation(self) -> None:
+        records = [
+            {
+                "identity": f"inline:C{index}",
+                "updateKey": "update",
+                "stateKey": "state",
+                "source": "inline_review",
+                "lifecycle": lifecycle,
+                "bodyTruncated": True,
+            }
+            for index, lifecycle in enumerate(("resolved", "outdated", "dismissed"))
+        ]
+        feedback = {
+            "schemaVersion": 1,
+            "repository": "acme/widgets",
+            "pullRequests": [42],
+            "partial": False,
+            "errors": [],
+            "records": records,
+        }
+        runner = FakeRunner(feedback=feedback)
+
+        result = SNAPSHOT.collect_snapshot(
+            "acme/widgets#42", runner=runner, cwd=Path("/workspace")
+        )
+
+        self.assertEqual("complete", result["status"])
+        self.assertEqual([], result["errors"])
+        self.assertIn(("feedback", "truncated"), {
+            (limitation["source"], limitation["kind"])
+            for limitation in result["limitations"]
+        })
+        feedback_call = next(
+            command for command in runner.command_args() if "--body-limit" in command
+        )
+        limit = feedback_call[feedback_call.index("--body-limit") + 1]
+        self.assertEqual(str(SNAPSHOT.DEFAULT_BODY_CHARS), limit)
+
     def test_incomplete_test_patches_are_limitations_not_errors(self) -> None:
         files = [
             {

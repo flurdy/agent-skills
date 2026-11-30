@@ -235,7 +235,7 @@ If genuinely empty, emit:
 ### Manual output
 
 ```markdown
-## owner/repo#123 Review
+## [owner/repo#123]({target.url}) Review
 
 **Head:** {immutable head SHA}
 **Base:** {immutable base SHA}
@@ -267,6 +267,9 @@ If genuinely empty, emit:
 **Overall:** ...
 - path:line — ...
 ```
+
+Link the heading to `target.url`, and write any other PR reference as an explicit link too: a bare
+`owner/repo#123` is autolinked to github.com, which is wrong for GitHub Enterprise hosts.
 
 Omit **Draft Comments** when there is nothing worth saying. Drafts are never posted by this skill:
 

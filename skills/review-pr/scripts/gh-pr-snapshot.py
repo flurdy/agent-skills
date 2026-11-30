@@ -36,6 +36,7 @@ DEFAULT_OUTPUT_BYTES = 4_000_000
 DEFAULT_BODY_CHARS = 20_000
 DEFAULT_PATCH_CHARS = 20_000
 DEFAULT_MAX_FILES = 100
+CLOSED_LIFECYCLES = frozenset({"resolved", "outdated", "dismissed"})
 
 QUALIFIED_SELECTOR = re.compile(
     r"^(?:(?P<host>[A-Za-z0-9.-]+)/)?(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)#(?P<number>[1-9][0-9]*)$"
@@ -853,7 +854,7 @@ def collect_feedback(
     deadline: float,
     max_output_bytes: int,
     body_limit: int,
-) -> tuple[dict[str, Any], list[dict[str, str]]]:
+) -> tuple[dict[str, Any], list[dict[str, str]], list[dict[str, str]]]:
     feedback = parse_json(
         runner.run(
             [
@@ -862,7 +863,7 @@ def collect_feedback(
                 resolved["repo"],
                 str(resolved["number"]),
                 "--body-limit",
-                str(min(body_limit, 2_000)),
+                str(body_limit),
                 "--max-source-items",
                 "200",
                 "--max-records-per-pr",
@@ -893,14 +894,20 @@ def collect_feedback(
                 message = str(first.get("message") or message)
         errors.append(error_record("feedback", message, "partial"))
     records = feedback.get("records")
-    if isinstance(records, list) and any(
-        isinstance(record, dict)
+    truncated = [
+        record
+        for record in (records if isinstance(records, list) else [])
+        if isinstance(record, dict)
         and (
             record.get("bodyTruncated") is True
             or record.get("annotationTitleTruncated") is True
         )
-        for record in records
-    ):
+    ]
+    closed = [
+        record for record in truncated if record.get("lifecycle") in CLOSED_LIFECYCLES
+    ]
+    limitations = []
+    if len(closed) < len(truncated):
         errors.append(
             error_record(
                 "feedback",
@@ -908,7 +915,16 @@ def collect_feedback(
                 "truncated",
             )
         )
-    return feedback, errors
+    if closed:
+        limitations.append(
+            error_record(
+                "feedback",
+                f"{len(closed)} resolved, outdated or dismissed feedback records exceeded "
+                f"{body_limit} characters",
+                "truncated",
+            )
+        )
+    return feedback, errors, limitations
 
 
 def collect_snapshot(
@@ -1059,7 +1075,7 @@ def collect_snapshot(
             result["errors"].append(error_record("files", str(error)))
 
     try:
-        feedback, feedback_errors = collect_feedback(
+        feedback, feedback_errors, feedback_limitations = collect_feedback(
             resolved,
             target,
             runner=runner,
@@ -1070,6 +1086,7 @@ def collect_snapshot(
         )
         result["evidence"]["feedback"] = feedback
         result["errors"].extend(feedback_errors)
+        result["limitations"].extend(feedback_limitations)
     except CommandError as error:
         feedback = None
         result["errors"].append(error_record("feedback", str(error)))
