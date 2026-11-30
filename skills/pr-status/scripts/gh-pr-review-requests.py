@@ -683,6 +683,10 @@ class GhClient:
         self.max_output_bytes = max(1_000, max_output_bytes)
         self._viewer_login: str | None = None
 
+    def _graphql(self, query: str) -> str:
+        """GitHub Enterprise Server has no EnterpriseTeam type; drop its fragment there."""
+        return query.replace(ENTERPRISE_TEAM_FRAGMENT, "") if self.host_args else query
+
     def _run(self, arguments: list[str]) -> Any:
         remaining = self.deadline - monotonic()
         if remaining <= 0:
@@ -836,7 +840,7 @@ class GhClient:
             [
                 "graphql",
                 "-f",
-                f"query={query}",
+                f"query={self._graphql(query)}",
                 "-f",
                 f"owner={owner}",
                 "-f",
@@ -912,7 +916,7 @@ class GhClient:
             [
                 "graphql",
                 "-f",
-                f"query={query}",
+                f"query={self._graphql(query)}",
                 "-f",
                 f"owner={owner}",
                 "-f",
@@ -950,6 +954,7 @@ REVIEWER_FIELDS = """
   ... on EnterpriseTeam { id }
 }
 """
+ENTERPRISE_TEAM_FRAGMENT = "  ... on EnterpriseTeam { id }\n"
 
 REVIEW_REQUEST_FIELDS = f"""
 {{
