@@ -41,20 +41,35 @@ MESSAGES = [
     message("7", "6", "https://github.com/acme/widgets/pull/99"),
     message("8", "8", "example PR", hour=9, day=29),
     message("9", "8", "https://github.com/acme/widgets/pull/98", day=29),
+    message("10", "8", "https://github.com/acme/widgets/pull/42", day=29),
+    message("11", "11", "example PR", day=28),
+    message("12", "11", "https://github.com/acme/widgets/pull/97", day=28),
 ]
 
 
 class ThreadSelectionTest(unittest.TestCase):
-    def test_scans_every_matching_root_posted_today_only(self):
+    def test_scans_todays_roots_and_the_latest_earlier_day_only(self):
         threads, mentions = CHANNEL.thread_asks(CONFIG, MESSAGES, TODAY)
+        self.assertEqual([("1", False), ("4", False), ("8", True)],
+                         [(thread["rootId"], thread["previous"]) for thread in threads])
+        self.assertEqual([42, 42, 7, 98, 42], [mention["number"] for mention in mentions])
+
+    def test_zero_lookback_scans_today_only(self):
+        threads, _ = CHANNEL.thread_asks({**CONFIG, "lookbackDays": 0}, MESSAGES, TODAY)
         self.assertEqual(["1", "4"], [thread["rootId"] for thread in threads])
-        self.assertEqual([42, 42, 7], [mention["number"] for mention in mentions])
+
+    def test_previous_day_is_found_across_a_long_weekend(self):
+        later = date(2026, 8, 2)
+        threads, _ = CHANNEL.thread_asks(CONFIG, MESSAGES, later)
+        self.assertEqual(["1", "4"], [thread["rootId"] for thread in threads])
 
     def test_groups_asks_per_pull_request_with_bounded_gist(self):
         _, mentions = CHANNEL.thread_asks(CONFIG, MESSAGES, TODAY)
         asks = CHANNEL.group_mentions(mentions, COLLECTOR.qualified)
         widget = asks["acme/widgets#42"]
-        self.assertEqual((2, ["Alice", "Bob"]), (widget["askCount"], widget["askers"]))
+        self.assertEqual((3, ["Alice", "Bob"]), (widget["askCount"], widget["askers"]))
+        self.assertFalse(widget["previous"])
+        self.assertTrue(asks["acme/widgets#98"]["previous"])
         self.assertEqual("nudge", widget["gist"])
         self.assertFalse(widget["reactedByMe"])
         self.assertTrue(asks["ghe.example.com/acme/tools#7"]["postedByMe"])
@@ -76,6 +91,11 @@ class ConfigTest(unittest.TestCase):
     def test_unconfigured_workspace_is_not_an_error(self):
         result = CHANNEL.collect(None, 5, self.write({"version": 1}))
         self.assertEqual((False, []), (result["configured"], result["errors"]))
+
+    def test_rejects_out_of_range_lookback(self):
+        start = self.write({"reviewChannels": [{**CONFIG, "lookbackDays": 30}]})
+        with self.assertRaises(CHANNEL.ChannelError):
+            CHANNEL.collect(None, 5, start)
 
     def test_rejects_shell_string_command(self):
         start = self.write({"reviewChannels": [{**CONFIG, "command": "chat messages"}]})
@@ -109,13 +129,16 @@ class CollectTest(unittest.TestCase):
             clock.now.return_value.astimezone.return_value.date.return_value = TODAY
             clock.fromisoformat = datetime.fromisoformat
             result = CHANNEL.collect(previous, 5, directory)
-        self.assertEqual(["chat", "messages", "--since", "2026-07-30", "--limit", "200"],
+        self.assertEqual(["chat", "messages", "--since", "2026-07-26", "--limit", "500"],
                          run.call_args.args[0])
         return result
 
     SNAPSHOTS = {
         (None, "acme/widgets", 42): {"number": 42, "author": "alice", "state": "OPEN",
                                      "viewerReviews": [], "headSha": "a"},
+        (None, "acme/widgets", 98): {"number": 98, "author": "bob", "state": "OPEN",
+                                     "viewerReviews": [], "headSha": "b",
+                                     "reviewDecision": "REVIEW_REQUIRED"},
         ("ghe.example.com", "acme/tools", 7): {"number": 7, "author": "ME", "state": "MERGED",
                                                "merged": True, "viewerReviews": []},
     }
@@ -123,16 +146,26 @@ class CollectTest(unittest.TestCase):
     def test_enriches_marks_own_and_separates_ended(self):
         result = self.run_collect(None, self.SNAPSHOTS)
         self.assertTrue(result["baseline"])
-        self.assertEqual(["acme/widgets#42"], [ask["key"] for ask in result["asks"]])
+        self.assertEqual(["acme/widgets#42", "acme/widgets#98"],
+                         [ask["key"] for ask in result["asks"]])
         self.assertEqual(["ghe.example.com/acme/tools#7"], [ask["key"] for ask in result["ended"]])
         self.assertTrue(result["ended"][0]["own"])
         self.assertEqual([], result["newAsks"])
 
     def test_new_asks_are_unseen_messages_after_baseline(self):
-        result = self.run_collect({"seenMessages": ["2"]}, self.SNAPSHOTS)
+        result = self.run_collect({"seenMessages": ["2", "9", "10"]}, self.SNAPSHOTS)
         self.assertEqual([{"key": "acme/widgets#42", "messageIds": ["3"],
                            "askers": ["Alice", "Bob"], "lastAskedAt": at(11)}],
                          result["newAsks"])
+
+    def test_settled_previous_asks_are_dropped(self):
+        snapshots = dict(self.SNAPSHOTS)
+        snapshots[(None, "acme/widgets", 98)] = {
+            **snapshots[(None, "acme/widgets", 98)], "reviewDecision": "REVIEW_REQUIRED",
+            "viewerReviews": [{"state": "APPROVED", "headSha": "b", "submittedAt": at(8)}]}
+        result = self.run_collect(None, snapshots)
+        self.assertEqual(["acme/widgets#42"], [ask["key"] for ask in result["asks"]])
+        self.assertEqual(1, result["previousSettled"])
 
 
 class EnterpriseQueryTest(unittest.TestCase):

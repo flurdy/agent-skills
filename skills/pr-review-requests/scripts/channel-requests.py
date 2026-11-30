@@ -2,14 +2,15 @@
 """Collect PR review asks from today's team-chat threads; read-only, no files written.
 
 Channels come from the enclosing workspace's `workspace.json` `reviewChannels` list. Each
-entry runs a configured message-list command (argv, no shell) and reads its JSON; thread
-roots posted today whose text matches `threadPattern` are scanned for pull request URLs,
-which are then enriched with the shared review-request collector's GitHub snapshot.
+entry runs a configured message-list command (argv, no shell) and reads its JSON. Thread
+roots whose text matches `threadPattern`, posted today or on the latest earlier day within
+`lookbackDays`, are scanned for pull request URLs, which are then enriched with the shared
+review-request collector's GitHub snapshot.
 """
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import html
 import importlib.util
 import json
@@ -23,7 +24,9 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 DEFAULT_TIMEOUT_SECONDS = 60.0
-DEFAULT_LIMIT = 200
+DEFAULT_LIMIT = 500
+DEFAULT_LOOKBACK_DAYS = 4
+MAX_LOOKBACK_DAYS = 14
 MAX_OUTPUT_BYTES = 8_000_000
 MAX_PULL_REQUESTS = 50
 MAX_SEEN_MESSAGES = 500
@@ -74,6 +77,9 @@ def load_channels(manifest: Path | None) -> list[dict[str, Any]]:
                 or not all(isinstance(part, str) and part for part in command)):
             raise ChannelError("each reviewChannels entry needs label, threadPattern and command argv")
         re.compile(channel["threadPattern"])
+        lookback = channel.get("lookbackDays", DEFAULT_LOOKBACK_DAYS)
+        if not isinstance(lookback, int) or isinstance(lookback, bool) or not 0 <= lookback <= MAX_LOOKBACK_DAYS:
+            raise ChannelError(f"lookbackDays must be an integer from 0 to {MAX_LOOKBACK_DAYS}")
     return channels
 
 
@@ -98,7 +104,8 @@ def local_day(timestamp: Any) -> date | None:
 
 def fetch_messages(channel: dict[str, Any], today: date, timeout: float) -> tuple[list[dict], bool]:
     limit = channel.get("limit", DEFAULT_LIMIT)
-    command = [*channel["command"], "--since", today.isoformat(), "--limit", str(limit)]
+    since = today - timedelta(days=channel.get("lookbackDays", DEFAULT_LOOKBACK_DAYS))
+    command = [*channel["command"], "--since", since.isoformat(), "--limit", str(limit)]
     try:
         completed = subprocess.run(command, check=False, capture_output=True, text=True,
                                    timeout=max(0.1, timeout))
@@ -123,18 +130,25 @@ def fetch_messages(channel: dict[str, Any], today: date, timeout: float) -> tupl
 
 
 def thread_asks(channel: dict[str, Any], messages: list[dict], today: date) -> tuple[list, list]:
-    """Select today's matching thread roots and the PR mentions inside those threads."""
+    """Select today's and the latest earlier day's matching roots and their PR mentions."""
     pattern = re.compile(channel["threadPattern"], re.IGNORECASE)
-    roots = {}
+    oldest = today - timedelta(days=channel.get("lookbackDays", DEFAULT_LOOKBACK_DAYS))
+    candidates = {}
     for message in messages:
         identity = message.get("id")
-        if (identity and identity == message.get("threadRootId")
-                and local_day(message.get("timestamp")) == today
+        day = local_day(message.get("timestamp"))
+        if (identity and identity == message.get("threadRootId") and day
+                and oldest <= day <= today
                 and pattern.search(plain_text(message.get("content")))):
-            roots[identity] = message
+            candidates[identity] = (day, message)
+    earlier = [day for day, _ in candidates.values() if day < today]
+    previous_day = max(earlier, default=None)
+    roots = {identity: (day < today, message) for identity, (day, message) in candidates.items()
+             if day in (today, previous_day)}
     mentions = []
     for message in messages:
-        if message.get("threadRootId") not in roots:
+        root = roots.get(message.get("threadRootId"))
+        if root is None:
             continue
         text = plain_text(message.get("content"))
         reactions = [reaction for reaction in message.get("reactions") or []
@@ -143,14 +157,16 @@ def thread_asks(channel: dict[str, Any], messages: list[dict], today: date) -> t
             mentions.append({
                 "host": host.lower(), "repository": f"{owner}/{repo}", "number": int(number),
                 "messageId": message.get("id"), "threadRootId": message.get("threadRootId"),
+                "previous": root[0],
                 "at": message.get("timestamp"), "sender": message.get("sender") or None,
                 "fromMe": bool(message.get("fromMe")), "messageLink": message.get("messageLink"),
                 "gist": gist(text), "reactionCount": len(reactions),
                 "reactedByMe": any(reaction.get("fromMe") for reaction in reactions),
             })
-    threads = [{"rootId": identity, "postedAt": root.get("timestamp"),
+    threads = [{"rootId": identity, "postedAt": root.get("timestamp"), "previous": previous,
                 "sender": root.get("sender") or None, "fromMe": bool(root.get("fromMe")),
-                "messageLink": root.get("messageLink")} for identity, root in roots.items()]
+                "messageLink": root.get("messageLink")}
+               for identity, (previous, root) in roots.items()]
     return threads, mentions
 
 
@@ -161,8 +177,9 @@ def group_mentions(mentions: list[dict], qualify: Any) -> dict[str, dict[str, An
         ask = asks.setdefault(key, {
             "key": key, "host": mention["host"], "repository": mention["repository"],
             "number": mention["number"], "firstAskedAt": mention["at"], "askers": [],
-            "askCount": 0, "postedByMe": False, "messageIds": [],
+            "askCount": 0, "postedByMe": False, "messageIds": [], "previous": True,
         })
+        ask["previous"] = ask["previous"] and mention["previous"]
         ask["askCount"] += 1
         ask["lastAskedAt"] = mention["at"]
         ask["postedByMe"] = ask["postedByMe"] or mention["fromMe"]
@@ -233,13 +250,21 @@ def enrich(asks: dict[str, dict], collector: Any, deadline: float) -> list[dict[
     return errors
 
 
+def settled(ask: dict[str, Any], ended: bool) -> bool:
+    """An earlier-thread ask no longer needs you: yours, ended, approved, or approved by you."""
+    review = ask.get("priorReview") or {}
+    mine = review.get("state") == "APPROVED" and review.get("headSha") == ask.get("headSha")
+    return bool(ask.get("available") and (
+        ended or ask.get("own") or ask.get("reviewDecision") == "APPROVED" or mine))
+
+
 def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dict[str, Any]:
     deadline = monotonic() + max(0.1, timeout)
     today = datetime.now().astimezone().date()
     result: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION, "configured": False, "date": today.isoformat(),
         "channels": [], "asks": [], "ended": [], "newAsks": [], "errors": [],
-        "baseline": previous is None, "state": {"seenMessages": []},
+        "previousSettled": 0, "baseline": previous is None, "state": {"seenMessages": []},
     }
     channels = load_channels(find_workspace(start))
     if not channels:
@@ -269,12 +294,16 @@ def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dic
     seen = set((previous or {}).get("seenMessages") or [])
     for ask in asks.values():
         ended = ask.get("available") and (ask.get("merged") or ask.get("state") == "CLOSED")
+        if ask["previous"] and settled(ask, ended):
+            result["previousSettled"] += 1
+            continue
         (result["ended"] if ended else result["asks"]).append(ask)
         if previous is not None and not ask.get("own") and not ended:
             fresh = [identity for identity in ask["messageIds"] if identity not in seen]
             if fresh:
                 result["newAsks"].append({"key": ask["key"], "messageIds": fresh,
                                           "askers": ask["askers"], "lastAskedAt": ask["lastAskedAt"]})
+    result["asks"].sort(key=lambda ask: ask["previous"])
     current = [identity for ask in asks.values() for identity in ask["messageIds"]]
     result["state"]["seenMessages"] = list(dict.fromkeys(current))[-MAX_SEEN_MESSAGES:]
     return result
