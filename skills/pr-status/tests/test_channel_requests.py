@@ -168,6 +168,36 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(1, result["previousSettled"])
 
 
+class UnreachableHostTest(unittest.TestCase):
+    def test_unreachable_host_is_reported_once_and_its_repositories_skipped(self):
+        probes = []
+
+        class Client:
+            def __init__(self, host=None, timeout=0):
+                self.host = host
+
+            def viewer_login(self):
+                probes.append(self.host)
+                raise COLLECTOR.HostUnreachable("ghe.example.com", "TLS handshake timeout")
+
+            def fetch_repository(self, *_, **__):
+                raise AssertionError("an unreachable host must not be fetched")
+
+        asks = {
+            f"ghe.example.com/acme/{name}#1": {"host": "ghe.example.com",
+                                               "repository": f"acme/{name}", "number": 1}
+            for name in ("tools", "widgets")
+        }
+        with mock.patch.object(COLLECTOR, "GhClient", Client), \
+                mock.patch.object(COLLECTOR, "known_github_hosts",
+                                  return_value=frozenset({"github.com", "ghe.example.com"})):
+            errors = CHANNEL.enrich(asks, COLLECTOR, CHANNEL.monotonic() + 5)
+        self.assertEqual(["ghe.example.com"], probes)
+        self.assertEqual([("ghe.example.com", "unreachable")],
+                         [(error["key"], error["kind"]) for error in errors])
+        self.assertFalse(any(ask["available"] for ask in asks.values()))
+
+
 class EnterpriseQueryTest(unittest.TestCase):
     def test_enterprise_host_queries_omit_enterprise_team_fragment(self):
         query = COLLECTOR.PULL_REQUEST_FIELDS

@@ -213,12 +213,15 @@ def enrich(asks: dict[str, dict], collector: Any, deadline: float) -> list[dict[
         by_target.setdefault((ask["host"], ask["repository"]), []).append(ask)
     errors = []
     logins: dict[str, str] = {}
+    unreachable: set[str] = set()
     for (host, repository), group in sorted(by_target.items()):
         for ask in group:
             ask["available"] = False
         if host not in known:
             errors.append({"source": "github", "key": f"{host}/{repository}",
                            "message": "host is not authenticated in gh"})
+            continue
+        if host in unreachable:
             continue
         remaining = deadline - monotonic()
         if remaining <= 0:
@@ -235,6 +238,11 @@ def enrich(asks: dict[str, dict], collector: Any, deadline: float) -> list[dict[
                 repository, [ask["number"] for ask in group],
                 page_size=50, max_history=200, max_prs_per_query=20,
             )
+        except collector.HostUnreachable as error:
+            unreachable.add(host)
+            errors.append({"source": "github", "key": host, "kind": "unreachable",
+                           "message": str(error)})
+            continue
         except collector.CollectionError as error:
             errors.append({"source": "github", "key": f"{host}/{repository}", "message": str(error)})
             continue

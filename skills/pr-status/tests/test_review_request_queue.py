@@ -1414,5 +1414,46 @@ class QueueCollectionTest(unittest.TestCase):
         self.assertTrue(entries["acme/widgets#42"]["tracking"])
 
 
+class HostReachabilityTest(unittest.TestCase):
+    def run_gh(self, *, stderr: str = "", timeout: bool = False, deadline: float = 60.0):
+        client = QUEUE.GhClient(host="ghe.example.com", timeout=deadline)
+        failed = mock.Mock(returncode=1, stdout="", stderr=stderr)
+        effect = QUEUE.subprocess.TimeoutExpired("gh", 1) if timeout else None
+        with mock.patch.object(QUEUE.subprocess, "run", return_value=failed,
+                               side_effect=effect) as run:
+            try:
+                client.viewer_login()
+            except QUEUE.CollectionError as error:
+                return error, run.call_args.kwargs["timeout"]
+        raise AssertionError("viewer_login should fail")
+
+    def test_network_failure_is_host_unreachable(self) -> None:
+        error, _ = self.run_gh(stderr='Post "https://ghe.example.com/api/graphql": '
+                                      "net/http: TLS handshake timeout")
+        self.assertIsInstance(error, QUEUE.HostUnreachable)
+        self.assertIn("ghe.example.com unreachable (network or VPN?)", str(error))
+
+    def test_viewer_probe_is_capped_and_a_hang_is_unreachable(self) -> None:
+        error, limit = self.run_gh(timeout=True)
+        self.assertEqual(QUEUE.PROBE_TIMEOUT_SECONDS, limit)
+        self.assertIsInstance(error, QUEUE.HostUnreachable)
+
+    def test_probe_hitting_the_overall_deadline_stays_a_deadline_error(self) -> None:
+        error, _ = self.run_gh(timeout=True, deadline=1.0)
+        self.assertNotIsInstance(error, QUEUE.HostUnreachable)
+
+    def test_api_errors_are_not_network_failures(self) -> None:
+        error, _ = self.run_gh(stderr="HTTP 401: Bad credentials")
+        self.assertNotIsInstance(error, QUEUE.HostUnreachable)
+
+    def test_unreachable_viewer_marks_the_error_kind(self) -> None:
+        client = FakeClient(pages={}, snapshots={})
+        client.viewer_login = mock.Mock(
+            side_effect=QUEUE.HostUnreachable("ghe.example.com", "no such host"))
+        result = QUEUE.collect_queue(client, repositories={"acme/widgets"})
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("unreachable", result["errors"][0]["kind"])
+
+
 if __name__ == "__main__":
     unittest.main()

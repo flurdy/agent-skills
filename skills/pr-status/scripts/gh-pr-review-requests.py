@@ -25,6 +25,12 @@ from github_remote import DEFAULT_HOST, known_github_hosts  # noqa: E402
 SCHEMA_VERSION = 2
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_OUTPUT_BYTES = 4_000_000
+PROBE_TIMEOUT_SECONDS = 10.0
+NETWORK_ERROR_MARKERS = (
+    "error connecting to", "tls handshake timeout", "dial tcp", "no such host",
+    "connection refused", "connection reset", "network is unreachable", "i/o timeout",
+    "context deadline exceeded",
+)
 TRIAGE_FIELDS = (
     "title", "createdAt", "additions", "deletions", "changedFiles",
     "jiraKeys", "otherReviewers", "ci",
@@ -66,6 +72,17 @@ class QueueLimits:
 
 class CollectionError(RuntimeError):
     pass
+
+
+class HostUnreachable(CollectionError):
+    """The GitHub host did not answer at the network level (offline, VPN down, DNS)."""
+
+    def __init__(self, host: str, detail: str) -> None:
+        super().__init__(f"{host} unreachable (network or VPN?): {detail}")
+
+
+def error_kind(error: Exception) -> str:
+    return "unreachable" if isinstance(error, HostUnreachable) else "unavailable"
 
 
 def empty_state(viewer_login: str) -> dict[str, Any]:
@@ -678,6 +695,7 @@ class GhClient:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
     ) -> None:
+        self.host = host or DEFAULT_HOST
         self.host_args = ["--hostname", host] if host else []
         self.deadline = monotonic() + max(0.1, timeout)
         self.max_output_bytes = max(1_000, max_output_bytes)
@@ -687,10 +705,11 @@ class GhClient:
         """GitHub Enterprise Server has no EnterpriseTeam type; drop its fragment there."""
         return query.replace(ENTERPRISE_TEAM_FRAGMENT, "") if self.host_args else query
 
-    def _run(self, arguments: list[str]) -> Any:
+    def _run(self, arguments: list[str], probe: bool = False) -> Any:
         remaining = self.deadline - monotonic()
         if remaining <= 0:
             raise CollectionError("GitHub collection deadline exceeded")
+        limit = min(remaining, PROBE_TIMEOUT_SECONDS) if probe else remaining
         environment = os.environ.copy()
         environment.update({"GH_PAGER": "cat", "PAGER": "cat", "NO_COLOR": "1"})
         try:
@@ -699,16 +718,20 @@ class GhClient:
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=remaining,
+                timeout=limit,
                 env=environment,
             )
         except subprocess.TimeoutExpired as error:
+            if probe and limit < remaining:
+                raise HostUnreachable(self.host, f"no response within {limit:g}s") from error
             raise CollectionError("GitHub collection deadline exceeded") from error
         output_bytes = len(completed.stdout.encode()) + len(completed.stderr.encode())
         if output_bytes > self.max_output_bytes:
             raise CollectionError("GitHub response exceeded the output limit")
         if completed.returncode != 0:
             message = completed.stderr.strip() or completed.stdout.strip() or "gh api failed"
+            if any(marker in message.casefold() for marker in NETWORK_ERROR_MARKERS):
+                raise HostUnreachable(self.host, message.splitlines()[0][:200])
             raise CollectionError(message[:500])
         try:
             return json.loads(completed.stdout)
@@ -716,7 +739,7 @@ class GhClient:
             raise CollectionError(f"gh api returned invalid JSON: {error}") from error
 
     def viewer_login(self) -> str:
-        response = self._run(["user"])
+        response = self._run(["user"], probe=True)
         login = response.get("login") if isinstance(response, dict) else None
         if not isinstance(login, str) or not login:
             raise CollectionError("GitHub viewer login was unavailable")
@@ -1232,7 +1255,7 @@ def collect_queue(
             "queue": [],
             "transitions": [],
             "errors": [
-                {"source": "viewer", "kind": "unavailable", "message": str(error)}
+                {"source": "viewer", "kind": error_kind(error), "message": str(error)}
             ],
             "failedRepositories": [],
             "limits": limits.as_dict(),
@@ -1281,7 +1304,7 @@ def collect_queue(
                     {
                         "source": "search",
                         "repository": scoped_repository,
-                        "kind": "unavailable",
+                        "kind": error_kind(error),
                         "message": str(error),
                     }
                 )

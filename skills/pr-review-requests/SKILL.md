@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.5.0"
+version: "1.6.0"
 author: "flurdy"
 ---
 
@@ -111,6 +111,9 @@ requests, including drafts, unchanged requests, and requests with older local re
 `available: false` rows are last-known, not fresh; show stale/unknown status and only Recheck as
 Next. `failedRepositories`, errors and limits explain incomplete collection. An incomplete history
 or identity must not masquerade as a current actionable request.
+An error with `kind: unreachable` means the host failed at the network level (offline, VPN down,
+DNS); each host's viewer probe is capped at 10 seconds. Render one line naming the host and
+suggesting a network/VPN check, then Recheck, instead of listing per-repository failures.
 
 `transitions` announces `newly_requested`, `re_requested`, `head_changed`, `ready`, `draft`,
 `team_requested`, `request_removed`, `review_submitted`, `merged`, `closed`, and `status_changed`.
@@ -197,6 +200,8 @@ the same GitHub snapshot fields as the collector (exact-head CI, merge state, re
 Required approval counts come from GitHub's `reviewDecision`, so repository rules such as two
 approvals or stale-approval dismissal apply without configuration. `newAsks` lists PRs with thread messages unseen in prior state; the first run is a
 `baseline` with none. Channel or GitHub failures appear in `errors` with `available: false` rows;
+an unreachable host is reported once (`kind: unreachable`, `key` is the host) and its remaining
+repositories are skipped;
 never report an empty thread from a failed or truncated fetch. The helper sends nothing, reacts
 to nothing and writes no files. Do not pass thread asks to the feedback helper.
 
