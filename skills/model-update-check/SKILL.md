@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/model-update-check/scripts/model-upda
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.7.0"
+version: "1.7.1"
 author: "flurdy"
 ---
 
@@ -56,6 +56,15 @@ registration, mapping, account entitlement or billing. Aliases stay unresolved a
 stay visible. Active unassessed extension routes keep the verdict incomplete for that reason;
 genuine missing native models still return `false`. Native runtime behavior can vary by version;
 unavailable evidence is not success.
+
+When Pi settings load the extension from a readable local checkout, read its source before
+reporting these routes: registered model IDs, how the requested ID reaches the CLI, executable
+selection and runtime version gates. If every configured exact ID is registered and passed through
+unchanged, and the selected CLI meets the documented minimums and the extension's own gate, report
+the wiring as source-verified. Untested account access, billing and live calls then stay in the
+details: do not list them as summary unknowns or ask `inspect-availability` for that reason alone.
+The machine verdict is unchanged. A registry-installed or unreadable extension, a missing ID or an
+unmet version gate remains a visible gap.
 
 ### Claude discovery fallback
 
@@ -287,7 +296,9 @@ Use `spendCoverage.reason` and `explanation`, not an inferred cause for `billing
 Explain the effect: “If used now, `/pi-spend` labels its usage unknown. This is a reporting gap,
 not a charge or proof of free usage.” Never say an absent rule expired. Avoid “spend interval” or
 “covers audit time” in the default prose. Router `metered` is current route policy, not evidence of
-historical spend billing. Suggest reviewing billing route/start date—not automatically adding one.
+historical spend billing. For `missing-model-rule`, add one suggested follow-up line: add the exact
+model to `pi-spend-billing-policy.json`. Discuss billing route and effective start only if the user
+takes it up; never add the entry automatically.
 A structurally valid policy file may still omit a model; do not call those facts contradictory.
 
 Retain the technical verdict rules in details: `UPDATE PI FIRST` when an available distribution
