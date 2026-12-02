@@ -62,6 +62,7 @@ for invariant in (
     '✅ Approved', '🔄 Stale approval', '👎 Changes requested', '💬 Commented',
     '🔔 Awaiting review', '🔀 Merged', '🚫 Closed', '🚧 Blocked',
     '🔎 Review', '⏳ Wait for CI', '📝 Await author', '🚀 Await merge',
+    'authorKind', '🤖', 'never infer a bot from a login name',
 ):
     assert invariant in summary, f'missing dashboard invariant: {invariant}'
 for invariant in ('schemaVersion 2', '--state-stdin', 'pending display', 'legacy state',

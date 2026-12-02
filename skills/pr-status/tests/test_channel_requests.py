@@ -216,6 +216,17 @@ class ApprovalCollectTest(CollectTest):
         self.assertEqual(1, result["previousSettled"])
 
 
+class AuthorKindTest(CollectTest):
+    def test_thread_asks_keep_review_author_kind(self):
+        snapshots = dict(self.SNAPSHOTS)
+        snapshots[(None, "acme/widgets", 42)] = {
+            **snapshots[(None, "acme/widgets", 42)],
+            "otherReviews": [{**review("review-app", "COMMENTED"), "authorKind": "bot"}]}
+        result = self.run_collect(None, snapshots)
+        ask = next(ask for ask in result["asks"] if ask["key"] == "acme/widgets#42")
+        self.assertEqual(["bot"], [item["authorKind"] for item in ask["otherReviews"]])
+
+
 class TopLevelAsksTest(CollectTest):
     def test_asks_and_carried_over_previous_ask_are_top_level_not_under_channels(self):
         result = self.run_collect(None, self.SNAPSHOTS)

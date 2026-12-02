@@ -994,7 +994,7 @@ TIMELINE_FIELDS = f"""
       id createdAt actor {{ login }} requestedReviewer {REVIEWER_FIELDS}
     }}
     ... on PullRequestReview {{
-      id submittedAt state author {{ login }} commit {{ oid }}
+      id submittedAt state author {{ __typename login }} commit {{ oid }}
     }}
   }}
   pageInfo {{ hasNextPage endCursor }}
@@ -1094,6 +1094,14 @@ def exact_head_ci(pull_request: dict[str, Any]) -> dict[str, Any]:
     return {"headSha": head, "state": state}
 
 
+def author_kind(author: dict[str, Any]) -> str | None:
+    """Classify by GraphQL actor type only; machine users stay users, a missing type stays unknown."""
+    typename = author.get("__typename")
+    if not isinstance(typename, str):
+        return None
+    return {"Bot": "bot", "User": "user"}.get(typename, "other")
+
+
 def nonnegative_count(value: Any) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
@@ -1132,22 +1140,21 @@ def normalize_pull_request(
                 }
             )
         elif typename == "PullRequestReview" and event.get("submittedAt"):
-            author = (event.get("author") or {}).get("login")
+            actor = event.get("author") or {}
+            author = actor.get("login")
             if not isinstance(author, str):
                 continue
-            destination = (
-                viewer_reviews if author.casefold() == viewer_login.casefold()
-                else other_reviews
-            )
-            destination.append(
-                {
-                    "id": event.get("id"),
-                    "author": author,
-                    "submittedAt": event.get("submittedAt"),
-                    "state": event.get("state"),
-                    "headSha": (event.get("commit") or {}).get("oid"),
-                }
-            )
+            review = {
+                "id": event.get("id"),
+                "author": author,
+                "submittedAt": event.get("submittedAt"),
+                "state": event.get("state"),
+                "headSha": (event.get("commit") or {}).get("oid"),
+            }
+            if author.casefold() == viewer_login.casefold():
+                viewer_reviews.append(review)
+            else:
+                other_reviews.append({**review, "authorKind": author_kind(actor)})
 
     ci = exact_head_ci(pull_request)
     return {

@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.1.0"
+version: "2.2.0"
 author: "flurdy"
 ---
 
@@ -265,7 +265,10 @@ lines, or own/ended lists: the user asks for details of counted items when wante
   to latest submitted review per author; mark an approval/review on a different `headSha` as
   🔄 Stale approval. `reviewDecision` is the aggregate gate, not your review or proof that every
   historical approval remains valid. A null `otherReviews` means unknown, not none. Bound long
-  summaries; show names/state details in the Changes detail.
+  summaries; show names/state details in the Changes detail. Each `otherReviews` entry also carries
+  `authorKind` from GitHub's actor type (`bot`; `user`, which includes machine accounts; `other`;
+  null when unknown). It is collected data only: the `🤖` segment and approval counts follow
+  `automationReviewers` (see policy above); never infer a bot from a login name.
 - **Feedback:** `💬 {threads} open · {conversationCount} comments · {latest author, age}`;
   omit empty activity segments, use — only for a complete empty source. For incomplete feedback,
   prefix ? and call counts observed/lower-bound, never exact or zero.

@@ -1170,6 +1170,28 @@ class DashboardRequestTest(unittest.TestCase):
         mismatched = QUEUE.normalize_pull_request("acme/widgets", pr, True, "ivar")
         self.assertIsNone(mismatched["checksState"])
 
+    def test_other_reviews_carry_author_kind_from_actor_type_only(self) -> None:
+        def review(identity: str, author: dict) -> dict:
+            return {"__typename": "PullRequestReview", "id": identity, "author": author,
+                    "state": "COMMENTED", "submittedAt": "2026-07-30T11:00:00Z",
+                    "commit": {"oid": HEAD_A}}
+
+        pr = {"id": "PR_A", "number": 42, "headRefOid": HEAD_A, "timelineItems": {"nodes": [
+            review("BOT", {"__typename": "Bot", "login": "review-app"}),
+            review("USER", {"__typename": "User", "login": "bob"}),
+            review("GHOST", {"__typename": "Mannequin", "login": "imported"}),
+            review("NAMED", {"login": "lookalike[bot]"}),
+        ]}}
+        normalized = QUEUE.normalize_pull_request("acme/widgets", pr, True, "ivar")
+        self.assertEqual(
+            [("BOT", "bot"), ("USER", "user"), ("GHOST", "other"), ("NAMED", None)],
+            [(item["id"], item["authorKind"]) for item in normalized["otherReviews"]])
+        self.assertIsNone(QUEUE.normalize_pull_request("acme/widgets", pr, False, "ivar")["otherReviews"])
+
+    def test_review_author_type_is_queried_on_every_host(self) -> None:
+        for client in (QUEUE.GhClient(), QUEUE.GhClient(host=ENTERPRISE)):
+            self.assertIn("author { __typename login }", client._graphql(QUEUE.PULL_REQUEST_FIELDS))
+
     def test_status_query_requests_exact_head_and_update_metadata(self) -> None:
         for field in ("title", "updatedAt", "mergeStateStatus", "reviewDecision",
                       "commits(last: 1)", "statusCheckRollup", "oid"):
