@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-sna
 model-tier: premium
 model: opus
 effort: xhigh
-version: "2.6.0"
+version: "2.7.0"
 author: "flurdy"
 ---
 
@@ -211,6 +211,16 @@ Immediately before writing any verdict, run the fast verifier using the original
 The state key covers PR lifecycle, draft/review decision, exact-head CI state, and stable feedback
 identities/update state. If verification returns anything except `complete`, return `stale` or
 `failed` and suppress the verdict. Never reuse approval from a previous invocation or head SHA.
+
+### Follow-up turns after the verdict
+
+A verdict holds only while the PR stays open at the reviewed head, and the recheck above covers
+only the run that produced it. Before answering any later turn about the same PR (CI questions,
+author explanations, approval prep, draft comments), run the same `--verify-only` command with
+the original SHAs and state key. If the PR is merged or closed, or the head moved (`stale`), say
+so in one line, for example `Stop: owner/repo#123 merged since this review.`, and stop analysis
+until the user asks for a fresh review. If verification `failed`, say lifecycle is unconfirmed
+and do not continue as if it held.
 
 ## 8. Render unresolved comments before the verdict
 

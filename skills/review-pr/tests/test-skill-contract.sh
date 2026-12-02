@@ -56,6 +56,8 @@ for invariant in \
     'test files not fully read' \
     'jiraKey' \
     'jiraSummary' \
+    'Follow-up turns after the verdict' \
+    'merged or closed, or the head moved' \
     'Unresolved Reviewer Comments'; do
     assert_contains "$invariant"
 done
