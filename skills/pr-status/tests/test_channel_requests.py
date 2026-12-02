@@ -168,6 +168,63 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(1, result["previousSettled"])
 
 
+def review(author, state, sha="a", hour=8):
+    return {"author": author, "state": state, "headSha": sha, "submittedAt": at(hour)}
+
+
+class ApprovalSummaryTest(unittest.TestCase):
+    def test_counts_live_stale_and_dismissed_from_latest_decisive_reviews(self):
+        reviews = [review("ann", "APPROVED"), review("bob", "APPROVED", hour=7),
+                   review("bob", "DISMISSED", hour=9), review("cat", "APPROVED", "old"),
+                   review("cat", "COMMENTED", hour=10), review("dan", "DISMISSED")]
+        self.assertEqual({"live": 2, "stale": 1, "dismissed": 2},
+                         CHANNEL.approval_summary(reviews, "a"))
+
+    def test_unknown_history_is_none(self):
+        self.assertIsNone(CHANNEL.approval_summary(None, "a"))
+
+    def test_rejects_non_positive_minimum(self):
+        directory = Path(tempfile.mkdtemp())
+        (directory / "workspace.json").write_text(json.dumps(
+            {"reviewChannels": [{**CONFIG, "minApprovals": 0}]}))
+        with self.assertRaises(CHANNEL.ChannelError):
+            CHANNEL.load_channels(directory / "workspace.json")
+
+
+class ApprovalCollectTest(CollectTest):
+    def test_dismissed_approval_is_reported_and_minimum_blocks_settling(self):
+        snapshots = dict(self.SNAPSHOTS)
+        snapshots[(None, "acme/widgets", 98)] = {
+            **snapshots[(None, "acme/widgets", 98)], "reviewDecision": "APPROVED",
+            "otherReviews": [review("ann", "APPROVED", "b"), review("bob", "DISMISSED", "b")]}
+        CHANNEL_CONFIG = CHANNEL.load_channels
+        with mock.patch.object(CHANNEL, "load_channels",
+                               side_effect=lambda m: [{**c, "minApprovals": 2}
+                                                      for c in CHANNEL_CONFIG(m)]):
+            result = self.run_collect(None, snapshots)
+        ask = next(ask for ask in result["asks"] if ask["key"] == "acme/widgets#98")
+        self.assertEqual({"live": 1, "stale": 0, "dismissed": 1}, ask["approvals"])
+        self.assertTrue(ask["belowMinimum"])
+        self.assertEqual(0, result["previousSettled"])
+
+    def test_previous_ask_with_enough_approvals_still_settles(self):
+        snapshots = dict(self.SNAPSHOTS)
+        snapshots[(None, "acme/widgets", 98)] = {
+            **snapshots[(None, "acme/widgets", 98)], "reviewDecision": "APPROVED",
+            "otherReviews": [review("ann", "APPROVED", "b")]}
+        result = self.run_collect(None, snapshots)
+        self.assertEqual(1, result["previousSettled"])
+
+
+class TopLevelAsksTest(CollectTest):
+    def test_asks_and_carried_over_previous_ask_are_top_level_not_under_channels(self):
+        result = self.run_collect(None, self.SNAPSHOTS)
+        self.assertEqual(["label", "threads", "complete"], list(result["channels"][0]))
+        by_key = {ask["key"]: ask for ask in result["asks"]}
+        self.assertTrue(by_key["acme/widgets#98"]["previous"])
+        self.assertFalse(by_key["acme/widgets#42"]["previous"])
+
+
 class UnreachableHostTest(unittest.TestCase):
     def test_unreachable_host_is_reported_once_and_its_repositories_skipped(self):
         probes = []

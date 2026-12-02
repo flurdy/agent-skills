@@ -77,6 +77,9 @@ def load_channels(manifest: Path | None) -> list[dict[str, Any]]:
                 or not all(isinstance(part, str) and part for part in command)):
             raise ChannelError("each reviewChannels entry needs label, threadPattern and command argv")
         re.compile(channel["threadPattern"])
+        minimum = channel.get("minApprovals", 1)
+        if not isinstance(minimum, int) or isinstance(minimum, bool) or minimum < 1:
+            raise ChannelError("minApprovals must be a positive integer")
         lookback = channel.get("lookbackDays", DEFAULT_LOOKBACK_DAYS)
         if not isinstance(lookback, int) or isinstance(lookback, bool) or not 0 <= lookback <= MAX_LOOKBACK_DAYS:
             raise ChannelError(f"lookbackDays must be an integer from 0 to {MAX_LOOKBACK_DAYS}")
@@ -202,6 +205,27 @@ def latest_viewer_review(snapshot: dict[str, Any]) -> dict[str, Any] | None:
             "submittedAt": latest.get("submittedAt")}
 
 
+def approval_summary(reviews: Any, head_sha: Any) -> dict[str, Any] | None:
+    """Count live, stale and dismissed approvals from each author's latest decisive review."""
+    if not isinstance(reviews, list):
+        return None
+    latest: dict[str, dict[str, Any]] = {}
+    for review in sorted((item for item in reviews if isinstance(item, dict)),
+                         key=lambda item: item.get("submittedAt") or ""):
+        if review.get("state") in ("APPROVED", "DISMISSED", "CHANGES_REQUESTED"):
+            latest[str(review.get("author")).casefold()] = review
+    approved = [review for review in latest.values() if review["state"] == "APPROVED"]
+    return {"live": len(approved),
+            "stale": sum(1 for review in approved if review.get("headSha") != head_sha),
+            "dismissed": sum(1 for review in latest.values() if review["state"] == "DISMISSED")}
+
+
+def below_minimum(ask: dict[str, Any]) -> bool:
+    """True when a configured approval minimum exceeds the live approvals (unknown counts as met)."""
+    approvals = ask.get("approvals")
+    return bool(approvals and approvals["live"] < ask.get("minApprovals", 1))
+
+
 SNAPSHOT_FIELDS = (
     "title", "author", "url", "state", "isDraft", "merged", "headSha", "ciHeadSha",
     "checksState", "mergeState", "reviewDecision", "otherReviews", "updatedAt",
@@ -255,6 +279,7 @@ def enrich(asks: dict[str, dict], collector: Any, deadline: float) -> list[dict[
                 continue
             ask.update({field: snapshot.get(field) for field in SNAPSHOT_FIELDS})
             ask["priorReview"] = latest_viewer_review(snapshot)
+            ask["approvals"] = approval_summary(snapshot.get("otherReviews"), snapshot.get("headSha"))
             ask["own"] = (snapshot.get("author") or "").casefold() == login.casefold()
             ask["available"] = True
     return errors
@@ -265,7 +290,8 @@ def settled(ask: dict[str, Any], ended: bool) -> bool:
     review = ask.get("priorReview") or {}
     mine = review.get("state") == "APPROVED" and review.get("headSha") == ask.get("headSha")
     return bool(ask.get("available") and (
-        ended or ask.get("own") or ask.get("reviewDecision") == "APPROVED" or mine))
+        ended or ask.get("own") or mine
+        or (ask.get("reviewDecision") == "APPROVED" and not below_minimum(ask))))
 
 
 def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dict[str, Any]:
@@ -301,6 +327,10 @@ def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dic
         result["errors"].append({"source": "channel", "message": f"more than {MAX_PULL_REQUESTS} PRs; extra ignored"})
         asks = dict(list(asks.items())[:MAX_PULL_REQUESTS])
     result["errors"].extend(enrich(asks, collector, deadline))
+    minimums = {channel["label"]: channel.get("minApprovals", 1) for channel in channels}
+    for ask in asks.values():
+        ask["minApprovals"] = max(minimums[label] for label in ask["channels"])
+        ask["belowMinimum"] = below_minimum(ask)
     seen = set((previous or {}).get("seenMessages") or [])
     for ask in asks.values():
         ended = ask.get("available") and (ask.get("merged") or ask.get("state") == "CLOSED")

@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.0.0"
+version: "2.1.0"
 author: "flurdy"
 ---
 
@@ -157,9 +157,22 @@ enclosing `workspace.json` (private workspace config, never this repository):
 "reviewChannels": [{
   "label": "Example Squad",
   "threadPattern": "^example PR",
-  "command": ["chat-cli", "--agent", "channel", "messages", "--channel-id", "C123"]
+  "command": ["chat-cli", "--agent", "channel", "messages", "--channel-id", "C123"],
+  "minApprovals": 2
 }]
 ```
+
+`minApprovals` (optional positive integer, default 1) is the live approvals a team expects, which
+may be stricter than the branch rule.
+
+**Output shape.** Read exactly these fields; never guess paths or write ad-hoc `jq` over the
+helper output. Top level: `configured`, `date`, `baseline`, `asks`, `ended`, `newAsks`,
+`errors`, `previousSettled`, `own`-flagged rows inside `asks`, and `state`. `channels[]`
+holds only `label`, `threads` and `complete`: it has **no** asks. All asks, for every channel,
+are in the top-level `asks` list. An ask carries `key`, `channels`, `previous`, `askCount`,
+`askers`, `lastAskedAt`, `gist`, `available`, the snapshot fields, `priorReview`, `approvals`
+(`{live, stale, dismissed}` or null when review history is unknown), `minApprovals` and
+`belowMinimum`.
 
 `command` is argv (no shell) for any read-only CLI that lists channel messages as JSON
 `{"data": [{id, threadRootId, timestamp, sender, fromMe, content, messageLink, reactions}],
@@ -174,8 +187,8 @@ the same GitHub snapshot fields as the collector (exact-head CI, merge state, re
 `gist`, never full bodies. Merged/closed PRs come back under `ended`; your own PRs carry
 `own: true`. Asks only in the previous thread carry `previous: true` and are dropped (counted in
 `previousSettled`) once ended, yours, aggregate-approved, or approved by you on the current head.
-Required approval counts come from GitHub's `reviewDecision`, so repository rules such as two
-approvals or stale-approval dismissal apply without configuration. `newAsks` lists PRs with thread messages unseen in prior state; the first run is a
+The aggregate gate comes from GitHub's `reviewDecision`; `approvals` and `minApprovals` expose the
+live count behind it, and a previous ask is not dropped while `belowMinimum`. `newAsks` lists PRs with thread messages unseen in prior state; the first run is a
 `baseline` with none. Channel or GitHub failures appear in `errors` with `available: false` rows;
 an unreachable host is reported once (`kind: unreachable`, `key` is the host) and its remaining
 repositories are skipped;
