@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import test_channel_requests as channel_tests
+
 SCRIPT = Path(__file__).parents[2] / "pr-review-requests/scripts/request-dashboard.py"
 SPEC = importlib.util.spec_from_file_location("request_dashboard", SCRIPT)
 DASHBOARD = importlib.util.module_from_spec(SPEC)
@@ -103,6 +105,17 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("🔎 Review", out)
         self.assertNotIn("👥 Covered", out)
 
+    def test_thread_ask_is_covered_only_at_its_own_stricter_minimum(self):
+        approved = {"reviewDecision": "APPROVED", "otherReviews": [review("bob", "APPROVED")]}
+        self.assertIn("👥 Covered", render([], channel([ask(2, **approved)])))
+        for age in ("2026-07-30T09:00:00Z", "2026-07-20T10:00:00Z"):
+            with self.subTest(age):
+                out = render([], channel([ask(2, minApprovals=2, updatedAt=age, **approved)]))
+                self.assertIn("widgets#2", out)
+                self.assertIn("🔎 Review", out)
+                self.assertNotIn("👥 Covered", out)
+                self.assertNotIn("settled hidden", out)
+
     def test_top_level_asks_render_including_previous_carry_over(self):
         out = render([], channel([ask(3), ask(4, previous=True)]))
         self.assertIn("### Thread asks — [Squad](https://chat.example.com/root)", out)
@@ -157,6 +170,42 @@ class DashboardTest(unittest.TestCase):
             policy = DASHBOARD.load_policy(nested)
         self.assertEqual(policy.minimum("acme/widgets#1"), 3)
         self.assertEqual(policy.minimum("acme/other#1"), 1)
+
+
+class ThreadAskEndToEndTest(unittest.TestCase):
+    """The channel helper's real output, rendered by the formatter under one workspace config."""
+
+    def row(self, reviews, channel_minimum=1, policy=None):
+        harness = channel_tests.CollectTest()
+        target = channel_tests.PREVIOUS
+        snapshots = {**harness.SNAPSHOTS, target: {
+            **harness.SNAPSHOTS[target], "reviewDecision": "APPROVED", "otherReviews": reviews}}
+        workspace = {"reviewChannels": [{**channel_tests.CONFIG, "minApprovals": channel_minimum}],
+                     "reviewPolicy": policy or {}}
+        out = render(asks=harness.run_collect(None, snapshots, workspace), policy=policy)
+        return next((line for line in out.splitlines() if line.startswith("| widgets#98 ")), None)
+
+    def test_one_approval_short_of_either_minimum_stays_for_review(self):
+        one = [channel_tests.review("ann", "APPROVED", "b")]
+        cases = {"channel stricter": (2, None), "default stricter": (1, {"minApprovals": 2}),
+                 "repository stricter": (1, {"repositories": {"acme/widgets": 2}})}
+        for name, (channel_minimum, policy) in cases.items():
+            with self.subTest(name):
+                self.assertIn("| 🔎 Review |", self.row(one, channel_minimum, policy) or "dropped")
+
+    def test_ineligible_approvals_stay_for_review(self):
+        automation = {"automationReviewers": ["ci-bot"]}
+        cases = {"stale": ([channel_tests.review("ann", "APPROVED", "old")], None),
+                 "automation": ([channel_tests.review("ci-bot", "APPROVED", "b")], automation),
+                 "unknown": (None, None)}
+        for name, (reviews, policy) in cases.items():
+            with self.subTest(name):
+                self.assertIn("| 🔎 Review |", self.row(reviews, policy=policy) or "dropped")
+
+    def test_enough_current_head_approvals_settle_the_previous_ask(self):
+        two = [channel_tests.review(name, "APPROVED", "b") for name in ("ann", "bob")]
+        self.assertIsNone(self.row(two, 2, {"minApprovals": 2}))
+        self.assertIsNone(self.row(two[:1]))
 
 
 class FakeHelpers:

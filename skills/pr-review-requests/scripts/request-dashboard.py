@@ -26,7 +26,6 @@ TITLE_WIDTH, GIST_WIDTH, DETAIL_WIDTH, NAME_LIMIT = 25, 60, 90, 2
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 MERGE = {"CLEAN": "✅ Clean", "BEHIND": "🔶 Behind", "DIRTY": "💥 Conflict", "BLOCKED": "🚧 Blocked",
          "UNSTABLE": "Unstable", "UNKNOWN": "?", None: "?"}
-DECIDING = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 REVIEW_COLUMNS = ["PR", "Title", "Author", "Requested", "Updated", "CI", "Merge", "Reviews", "Feedback", "Next"]
 ASK_COLUMNS = ["PR", "Title", "Author", "Asked", "Updated", "CI", "Merge", "Reviews", "Ask", "Next"]
 CHANGE_COLUMNS = ["PR", "Change", "Detail"]
@@ -50,14 +49,11 @@ def load(name: str, filename: str) -> Any:
 
 TABLES = load("format_pr_tables", SCRIPTS.parents[1] / "pr-status/scripts/format-pr-tables.py")
 CHANNEL = load("channel_requests", SCRIPTS / "channel-requests.py")
+Policy = CHANNEL.Policy
 
 
 def text(value: Any, width: int) -> str:
     return TABLES.cell(TABLES.truncate(CONTROL.sub(" ", str(value or "")), width)[0])
-
-
-def repository_of(key: str) -> str:
-    return key.rsplit("#", 1)[0]
 
 
 def link(row: dict[str, Any]) -> str:
@@ -70,50 +66,10 @@ def table(columns: list[str], rows: list[list[str]]) -> list[str]:
             *("| " + " | ".join(row) + " |" for row in rows)]
 
 
-class Policy:
-    def __init__(self, config: dict[str, Any] | None):
-        config = config or {}
-        self.default = max(1, int(config.get("minApprovals") or 1))
-        self.repositories = {key: max(1, int(value)) for key, value in (config.get("repositories") or {}).items()}
-        self.automation = {login.casefold() for login in config.get("automationReviewers") or []}
-
-    def minimum(self, key: str) -> int:
-        return self.repositories.get(repository_of(key), self.default)
-
-    def is_automation(self, login: str | None) -> bool:
-        return (login or "").casefold() in self.automation
-
-
-def latest_reviews(reviews: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Latest review per author; a later comment does not replace a deciding review, as on GitHub."""
-    latest: dict[str, dict[str, Any]] = {}
-    for review in sorted(reviews, key=lambda item: item.get("submittedAt") or ""):
-        author = review.get("author")
-        previous = latest.get(author)
-        if previous and previous.get("state") in DECIDING and review.get("state") not in DECIDING:
-            continue
-        latest[author] = review
-    return latest
-
-
-class Reviews:
+class Reviews(CHANNEL.ReviewTally):
     def __init__(self, row: dict[str, Any], policy: Policy):
-        self.known = row.get("otherReviews") is not None
-        self.by_state: dict[str, list[str]] = {}
-        self.bots: list[str] = []
-        head = row.get("headSha")
-        for author, review in latest_reviews(row.get("otherReviews") or []).items():
-            state = review.get("state")
-            if state == "APPROVED" and review.get("headSha") != head:
-                state = "STALE"
-            if policy.is_automation(author):
-                self.bots.append(f"{icon(state)} {author}")
-            else:
-                self.by_state.setdefault(state, []).append(author)
-        self.live = len(self.by_state.get("APPROVED", []))
-
-    def blocking(self) -> bool:
-        return bool(self.by_state.get("CHANGES_REQUESTED") or self.by_state.get("STALE"))
+        super().__init__(row, policy)
+        self.required = CHANNEL.required_approvals(row, policy)
 
     def cell(self, prior: dict[str, Any] | None) -> str:
         mine = icon(prior.get("state")) if prior else "—"
@@ -127,8 +83,8 @@ class Reviews:
                 parts.append(f"{icon(state)} {len(authors)} {label} ({names(authors)})")
         if self.by_state.get("DISMISSED"):
             parts.append(f'{len(self.by_state["DISMISSED"])} dismissed')
-        if self.bots:
-            parts.append("🤖 " + ", ".join(self.bots))
+        if self.automation:
+            parts.append("🤖 " + ", ".join(f"{icon(state)} {author}" for state, author in self.automation))
         return f'You: {mine} · others: {" · ".join(parts) or "🔔 Awaiting review"}'
 
 
@@ -158,13 +114,12 @@ def age(now: Any, value: Any) -> str:
     return TABLES.relative(now, value)
 
 
-def settled(now: Any, row: dict[str, Any], reviews: Reviews, policy: Policy) -> bool:
+def settled(now: Any, row: dict[str, Any], reviews: Reviews) -> bool:
     updated = TABLES.parse_time(row.get("updatedAt"))
     return bool(
-        row.get("available", True) and reviews.known and updated is not None
+        row.get("available", True) and updated is not None
         and (now - updated).total_seconds() >= SETTLED_SECONDS and not row.get("isDraft")
-        and row.get("reviewDecision") == "APPROVED" and not reviews.blocking()
-        and reviews.live >= policy.minimum(row["key"]))
+        and reviews.covered(reviews.required))
 
 
 def blocked_next(row: dict[str, Any]) -> str | None:
@@ -211,15 +166,14 @@ def direct_next(row: dict[str, Any], reviews: Reviews, summary: dict[str, Any] |
     return "🔎 Review"
 
 
-def ask_next(row: dict[str, Any], reviews: Reviews, policy: Policy) -> str:
+def ask_next(row: dict[str, Any], reviews: Reviews) -> str:
     prior = row.get("priorReview") or {}
     if prior.get("state") == "APPROVED" and prior.get("headSha") == row.get("headSha"):
         return "✅ You approved"
     blocked = blocked_next(row)
     if blocked:
         return blocked
-    if (row.get("reviewDecision") == "APPROVED" and not reviews.blocking()
-            and reviews.live >= policy.minimum(row["key"])):
+    if reviews.covered(reviews.required):
         return "👥 Covered"
     return "🔎 Review"
 
@@ -285,7 +239,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
         reviews = Reviews(row, policy)
         rows_by_key[row["key"]] = row
         team_only = row.get("requestSource") == "team"
-        if team_only and settled(now, row, reviews, policy):
+        if team_only and settled(now, row, reviews):
             hidden.add(row["key"])
             continue
         summary = summaries.get(row["key"])
@@ -306,7 +260,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
         if ask["key"] in direct_keys:
             continue
         reviews = Reviews(ask, policy)
-        if settled(now, ask, reviews, policy):
+        if settled(now, ask, reviews):
             hidden.add(ask["key"])
             continue
         asked = ("↩ " if ask.get("previous") else "") + age(now, ask.get("lastAskedAt"))
@@ -316,7 +270,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
         cells = [link(ask), text(ask.get("title"), TITLE_WIDTH), text(ask.get("author"), 20), asked,
                  age(now, ask.get("updatedAt")), ci_cell(ask), merge_cell(ask),
                  text(reviews.cell(ask.get("priorReview")), 200), text(gist, GIST_WIDTH),
-                 ask_next(ask, reviews, policy)]
+                 ask_next(ask, reviews)]
         for label in ask.get("channels") or [None]:
             asks_by_channel.setdefault(label, []).append((ask, cells))
 
@@ -460,8 +414,7 @@ def collect(prior: dict[str, Any] | None, runner: Runner, timeout: float,
 
 
 def load_policy(start: Path) -> Policy:
-    manifest = CHANNEL.find_workspace(start)
-    return Policy(json.loads(manifest.read_text()).get("reviewPolicy") if manifest else None)
+    return CHANNEL.load_policy(CHANNEL.find_workspace(start))
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -493,7 +446,7 @@ def main(argv: list[str] | None = None, runner: Runner = run_helper) -> int:
         sys.stdout.write(render(payload, load_policy(Path.cwd())))
         print(STATE_MARKER)
         print(json.dumps(state, separators=(",", ":")))
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, KeyError, TypeError, CHANNEL.ChannelError) as error:
         print(f"request-dashboard: {error}", file=sys.stderr)
         return 1
     return 0

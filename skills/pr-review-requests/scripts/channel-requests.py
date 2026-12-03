@@ -32,6 +32,7 @@ MAX_PULL_REQUESTS = 50
 MAX_SEEN_MESSAGES = 500
 GIST_LENGTH = 80
 PR_URL = re.compile(r"https://([A-Za-z0-9.-]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)")
+DECIDING = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 TAG = re.compile(r"<[^>]+>")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 COLLECTOR = Path(__file__).resolve().parents[2] / "pr-status/scripts/gh-pr-review-requests.py"
@@ -84,6 +85,84 @@ def load_channels(manifest: Path | None) -> list[dict[str, Any]]:
         if not isinstance(lookback, int) or isinstance(lookback, bool) or not 0 <= lookback <= MAX_LOOKBACK_DAYS:
             raise ChannelError(f"lookbackDays must be an integer from 0 to {MAX_LOOKBACK_DAYS}")
     return channels
+
+
+class Policy:
+    """Workspace `reviewPolicy`: approval minimums and automation reviewers, shared with the formatter."""
+
+    def __init__(self, config: dict[str, Any] | None):
+        config = config or {}
+        self.default = max(1, int(config.get("minApprovals") or 1))
+        self.repositories = {key: max(1, int(value)) for key, value in (config.get("repositories") or {}).items()}
+        self.automation = {login.casefold() for login in config.get("automationReviewers") or []}
+
+    def minimum(self, key: str) -> int:
+        return self.repositories.get(key.rsplit("#", 1)[0], self.default)
+
+    def is_automation(self, login: str | None) -> bool:
+        return (login or "").casefold() in self.automation
+
+
+def load_policy(manifest: Path | None) -> Policy:
+    try:
+        config = json.loads(manifest.read_text(encoding="utf-8")) if manifest else {}
+        return Policy(config.get("reviewPolicy"))
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        raise ChannelError(f"reviewPolicy is invalid: {error}") from error
+
+
+def required_approvals(row: dict[str, Any], policy: Policy) -> int:
+    """The stricter of the row's own minimum (a thread ask's channels) and the repository policy."""
+    return max(policy.minimum(row["key"]), int(row.get("minApprovals") or 1))
+
+
+def latest_reviews(reviews: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Latest review per author; a later comment does not replace a deciding review, as on GitHub."""
+    latest: dict[str, dict[str, Any]] = {}
+    for review in sorted((item for item in reviews if isinstance(item, dict)),
+                         key=lambda item: item.get("submittedAt") or ""):
+        author = review.get("author")
+        previous = latest.get(author)
+        if previous and previous.get("state") in DECIDING and review.get("state") not in DECIDING:
+            continue
+        latest[author] = review
+    return latest
+
+
+class ReviewTally:
+    """Other reviewers' latest reviews by state; an approval on another head is STALE.
+
+    The one approval rule for keeping a previous ask, Covered and hiding settled rows.
+    """
+
+    def __init__(self, row: dict[str, Any], policy: Policy):
+        self.known = row.get("otherReviews") is not None
+        self.approved = row.get("reviewDecision") == "APPROVED"
+        self.by_state: dict[str, list[str]] = {}
+        self.automation: list[tuple[str, str]] = []
+        head = row.get("headSha")
+        for author, review in latest_reviews(row.get("otherReviews") or []).items():
+            state = review.get("state")
+            if state == "APPROVED" and review.get("headSha") != head:
+                state = "STALE"
+            if policy.is_automation(author):
+                self.automation.append((state, author))
+            else:
+                self.by_state.setdefault(state, []).append(author)
+        self.live = len(self.by_state.get("APPROVED", []))
+
+    def blocking(self) -> bool:
+        return bool(self.by_state.get("CHANGES_REQUESTED") or self.by_state.get("STALE"))
+
+    def covered(self, minimum: int) -> bool:
+        """Aggregate-approved with enough current-head human approvals and nothing blocking."""
+        return self.known and self.approved and not self.blocking() and self.live >= minimum
+
+    def summary(self) -> dict[str, int] | None:
+        if not self.known:
+            return None
+        return {"live": self.live, "stale": len(self.by_state.get("STALE", [])),
+                "dismissed": len(self.by_state.get("DISMISSED", []))}
 
 
 def plain_text(content: Any) -> str:
@@ -205,27 +284,6 @@ def latest_viewer_review(snapshot: dict[str, Any]) -> dict[str, Any] | None:
             "submittedAt": latest.get("submittedAt")}
 
 
-def approval_summary(reviews: Any, head_sha: Any) -> dict[str, Any] | None:
-    """Count live, stale and dismissed approvals from each author's latest decisive review."""
-    if not isinstance(reviews, list):
-        return None
-    latest: dict[str, dict[str, Any]] = {}
-    for review in sorted((item for item in reviews if isinstance(item, dict)),
-                         key=lambda item: item.get("submittedAt") or ""):
-        if review.get("state") in ("APPROVED", "DISMISSED", "CHANGES_REQUESTED"):
-            latest[str(review.get("author")).casefold()] = review
-    approved = [review for review in latest.values() if review["state"] == "APPROVED"]
-    return {"live": len(approved),
-            "stale": sum(1 for review in approved if review.get("headSha") != head_sha),
-            "dismissed": sum(1 for review in latest.values() if review["state"] == "DISMISSED")}
-
-
-def below_minimum(ask: dict[str, Any]) -> bool:
-    """True when a configured approval minimum exceeds the live approvals (unknown counts as met)."""
-    approvals = ask.get("approvals")
-    return bool(approvals and approvals["live"] < ask.get("minApprovals", 1))
-
-
 SNAPSHOT_FIELDS = (
     "title", "author", "url", "state", "isDraft", "merged", "headSha", "ciHeadSha",
     "checksState", "mergeState", "reviewDecision", "otherReviews", "updatedAt",
@@ -279,19 +337,16 @@ def enrich(asks: dict[str, dict], collector: Any, deadline: float) -> list[dict[
                 continue
             ask.update({field: snapshot.get(field) for field in SNAPSHOT_FIELDS})
             ask["priorReview"] = latest_viewer_review(snapshot)
-            ask["approvals"] = approval_summary(snapshot.get("otherReviews"), snapshot.get("headSha"))
             ask["own"] = (snapshot.get("author") or "").casefold() == login.casefold()
             ask["available"] = True
     return errors
 
 
-def settled(ask: dict[str, Any], ended: bool) -> bool:
-    """An earlier-thread ask no longer needs you: yours, ended, approved, or approved by you."""
+def settled(ask: dict[str, Any], ended: bool, covered: bool) -> bool:
+    """An earlier-thread ask no longer needs you: yours, ended, covered, or approved by you."""
     review = ask.get("priorReview") or {}
     mine = review.get("state") == "APPROVED" and review.get("headSha") == ask.get("headSha")
-    return bool(ask.get("available") and (
-        ended or ask.get("own") or mine
-        or (ask.get("reviewDecision") == "APPROVED" and not below_minimum(ask))))
+    return bool(ask.get("available") and (ended or ask.get("own") or mine or covered))
 
 
 def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dict[str, Any]:
@@ -302,9 +357,11 @@ def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dic
         "channels": [], "asks": [], "ended": [], "newAsks": [], "errors": [],
         "previousSettled": 0, "baseline": previous is None, "state": {"seenMessages": []},
     }
-    channels = load_channels(find_workspace(start))
+    manifest = find_workspace(start)
+    channels = load_channels(manifest)
     if not channels:
         return result
+    policy = load_policy(manifest)
     result["configured"] = True
     collector = load_collector()
     mentions = []
@@ -328,13 +385,14 @@ def collect(previous: dict[str, Any] | None, timeout: float, start: Path) -> dic
         asks = dict(list(asks.items())[:MAX_PULL_REQUESTS])
     result["errors"].extend(enrich(asks, collector, deadline))
     minimums = {channel["label"]: channel.get("minApprovals", 1) for channel in channels}
-    for ask in asks.values():
-        ask["minApprovals"] = max(minimums[label] for label in ask["channels"])
-        ask["belowMinimum"] = below_minimum(ask)
     seen = set((previous or {}).get("seenMessages") or [])
     for ask in asks.values():
+        ask["minApprovals"] = max(policy.minimum(ask["key"]), *(minimums[label] for label in ask["channels"]))
+        tally = ReviewTally(ask, policy)
+        ask["approvals"] = tally.summary()
+        ask["belowMinimum"] = tally.known and tally.live < ask["minApprovals"]
         ended = ask.get("available") and (ask.get("merged") or ask.get("state") == "CLOSED")
-        if ask["previous"] and settled(ask, ended):
+        if ask["previous"] and settled(ask, ended, tally.covered(ask["minApprovals"])):
             result["previousSettled"] += 1
             continue
         (result["ended"] if ended else result["asks"]).append(ask)

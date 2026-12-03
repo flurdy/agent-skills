@@ -104,9 +104,10 @@ class ConfigTest(unittest.TestCase):
 
 
 class CollectTest(unittest.TestCase):
-    def run_collect(self, previous, snapshots):
+    def run_collect(self, previous, snapshots, workspace=None):
         directory = Path(tempfile.mkdtemp())
-        (directory / "workspace.json").write_text(json.dumps({"reviewChannels": [CONFIG]}))
+        (directory / "workspace.json").write_text(json.dumps(
+            {"reviewChannels": [CONFIG], **(workspace or {})}))
         listing = subprocess.CompletedProcess([], 0, json.dumps(
             {"data": MESSAGES, "metadata": {"has_more": False}}), "")
 
@@ -172,16 +173,33 @@ def review(author, state, sha="a", hour=8):
     return {"author": author, "state": state, "headSha": sha, "submittedAt": at(hour)}
 
 
+def tally(reviews, policy=None, **row):
+    return CHANNEL.ReviewTally({"otherReviews": reviews, "headSha": "a", **row}, CHANNEL.Policy(policy))
+
+
 class ApprovalSummaryTest(unittest.TestCase):
-    def test_counts_live_stale_and_dismissed_from_latest_decisive_reviews(self):
+    def test_counts_current_head_stale_and_dismissed_from_latest_decisive_reviews(self):
         reviews = [review("ann", "APPROVED"), review("bob", "APPROVED", hour=7),
                    review("bob", "DISMISSED", hour=9), review("cat", "APPROVED", "old"),
                    review("cat", "COMMENTED", hour=10), review("dan", "DISMISSED")]
-        self.assertEqual({"live": 2, "stale": 1, "dismissed": 2},
-                         CHANNEL.approval_summary(reviews, "a"))
+        self.assertEqual({"live": 1, "stale": 1, "dismissed": 2}, tally(reviews).summary())
 
-    def test_unknown_history_is_none(self):
-        self.assertIsNone(CHANNEL.approval_summary(None, "a"))
+    def test_unknown_history_is_none_and_never_covered(self):
+        unknown = tally(None, reviewDecision="APPROVED")
+        self.assertIsNone(unknown.summary())
+        self.assertFalse(unknown.covered(1))
+
+    def test_automation_reviewers_do_not_count(self):
+        counted = tally([review("CI-Bot", "APPROVED")], {"automationReviewers": ["ci-bot"]},
+                        reviewDecision="APPROVED")
+        self.assertEqual({"live": 0, "stale": 0, "dismissed": 0}, counted.summary())
+        self.assertFalse(counted.covered(1))
+
+    def test_required_approvals_is_the_stricter_of_row_and_repository(self):
+        policy = CHANNEL.Policy({"minApprovals": 2, "repositories": {"acme/widgets": 3}})
+        self.assertEqual(3, CHANNEL.required_approvals({"key": "acme/widgets#1", "minApprovals": 1}, policy))
+        self.assertEqual(4, CHANNEL.required_approvals({"key": "acme/widgets#1", "minApprovals": 4}, policy))
+        self.assertEqual(2, CHANNEL.required_approvals({"key": "acme/other#1"}, policy))
 
     def test_rejects_non_positive_minimum(self):
         directory = Path(tempfile.mkdtemp())
@@ -191,29 +209,55 @@ class ApprovalSummaryTest(unittest.TestCase):
             CHANNEL.load_channels(directory / "workspace.json")
 
 
+PREVIOUS = (None, "acme/widgets", 98)
+
+
 class ApprovalCollectTest(CollectTest):
+    def collect_previous(self, reviews, workspace=None):
+        """Collect with the previous-thread ask aggregate-approved and the given review history."""
+        snapshots = {**self.SNAPSHOTS, PREVIOUS: {
+            **self.SNAPSHOTS[PREVIOUS], "reviewDecision": "APPROVED", "otherReviews": reviews}}
+        result = self.run_collect(None, snapshots, workspace)
+        return result, next((ask for ask in result["asks"] if ask["key"] == "acme/widgets#98"), None)
+
     def test_dismissed_approval_is_reported_and_minimum_blocks_settling(self):
-        snapshots = dict(self.SNAPSHOTS)
-        snapshots[(None, "acme/widgets", 98)] = {
-            **snapshots[(None, "acme/widgets", 98)], "reviewDecision": "APPROVED",
-            "otherReviews": [review("ann", "APPROVED", "b"), review("bob", "DISMISSED", "b")]}
-        CHANNEL_CONFIG = CHANNEL.load_channels
-        with mock.patch.object(CHANNEL, "load_channels",
-                               side_effect=lambda m: [{**c, "minApprovals": 2}
-                                                      for c in CHANNEL_CONFIG(m)]):
-            result = self.run_collect(None, snapshots)
-        ask = next(ask for ask in result["asks"] if ask["key"] == "acme/widgets#98")
+        result, ask = self.collect_previous(
+            [review("ann", "APPROVED", "b"), review("bob", "DISMISSED", "b")],
+            {"reviewChannels": [{**CONFIG, "minApprovals": 2}]})
         self.assertEqual({"live": 1, "stale": 0, "dismissed": 1}, ask["approvals"])
         self.assertTrue(ask["belowMinimum"])
         self.assertEqual(0, result["previousSettled"])
 
     def test_previous_ask_with_enough_approvals_still_settles(self):
-        snapshots = dict(self.SNAPSHOTS)
-        snapshots[(None, "acme/widgets", 98)] = {
-            **snapshots[(None, "acme/widgets", 98)], "reviewDecision": "APPROVED",
-            "otherReviews": [review("ann", "APPROVED", "b")]}
-        result = self.run_collect(None, snapshots)
-        self.assertEqual(1, result["previousSettled"])
+        result, ask = self.collect_previous([review("ann", "APPROVED", "b")])
+        self.assertEqual((1, None), (result["previousSettled"], ask))
+
+    def test_repository_minimum_keeps_previous_ask(self):
+        for policy in ({"minApprovals": 2}, {"repositories": {"acme/widgets": 2}}):
+            with self.subTest(policy):
+                result, ask = self.collect_previous([review("ann", "APPROVED", "b")],
+                                                    {"reviewPolicy": policy})
+                self.assertEqual(0, result["previousSettled"])
+                self.assertEqual((2, True), (ask["minApprovals"], ask["belowMinimum"]))
+
+    def test_aggregate_approval_alone_does_not_settle_a_previous_ask(self):
+        automation = {"reviewPolicy": {"automationReviewers": ["ci-bot"]}}
+        cases = {
+            "stale approval": ([review("ann", "APPROVED", "old")], None),
+            "automation approval": ([review("ci-bot", "APPROVED", "b")], automation),
+            "changes requested": ([review("ann", "APPROVED", "b"),
+                                   review("cat", "CHANGES_REQUESTED", "b")], None),
+            "unknown history": (None, None),
+        }
+        for name, (reviews, workspace) in cases.items():
+            with self.subTest(name):
+                result, ask = self.collect_previous(reviews, workspace)
+                self.assertEqual(0, result["previousSettled"])
+                self.assertIsNotNone(ask)
+
+    def test_invalid_review_policy_is_a_config_error(self):
+        with self.assertRaises(CHANNEL.ChannelError):
+            self.collect_previous([], {"reviewPolicy": {"minApprovals": "two"}})
 
 
 class AuthorKindTest(CollectTest):

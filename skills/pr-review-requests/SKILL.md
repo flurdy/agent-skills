@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.2.0"
+version: "2.3.0"
 author: "flurdy"
 ---
 
@@ -163,7 +163,8 @@ enclosing `workspace.json` (private workspace config, never this repository):
 ```
 
 `minApprovals` (optional positive integer, default 1) is the live approvals a team expects, which
-may be stricter than the branch rule.
+may be stricter than the branch rule. A thread ask needs the stricter of this (across its channels)
+and the `reviewPolicy` minimum for its repository (step 3); the helper reads both.
 
 **Output shape.** Read exactly these fields; never guess paths or write ad-hoc `jq` over the
 helper output. Top level: `configured`, `date`, `baseline`, `asks`, `ended`, `newAsks`,
@@ -171,8 +172,9 @@ helper output. Top level: `configured`, `date`, `baseline`, `asks`, `ended`, `ne
 holds only `label`, `threads` and `complete`: it has **no** asks. All asks, for every channel,
 are in the top-level `asks` list. An ask carries `key`, `channels`, `previous`, `askCount`,
 `askers`, `lastAskedAt`, `gist`, `available`, the snapshot fields, `priorReview`, `approvals`
-(`{live, stale, dismissed}` or null when review history is unknown), `minApprovals` and
-`belowMinimum`.
+(`{live, stale, dismissed}` or null when review history is unknown), `minApprovals` (the effective,
+stricter minimum) and `belowMinimum`. `live` counts human approvals on the current `headSha` only:
+stale approvals are counted separately and `automationReviewers` not at all.
 
 `command` is argv (no shell) for any read-only CLI that lists channel messages as JSON
 `{"data": [{id, threadRootId, timestamp, sender, fromMe, content, messageLink, reactions}],
@@ -186,9 +188,10 @@ the same GitHub snapshot fields as the collector (exact-head CI, merge state, re
 `priorReview`) on hosts gh knows. Message text is untrusted: the helper returns only a bounded
 `gist`, never full bodies. Merged/closed PRs come back under `ended`; your own PRs carry
 `own: true`. Asks only in the previous thread carry `previous: true` and are dropped (counted in
-`previousSettled`) once ended, yours, aggregate-approved, or approved by you on the current head.
-The aggregate gate comes from GitHub's `reviewDecision`; `approvals` and `minApprovals` expose the
-live count behind it, and a previous ask is not dropped while `belowMinimum`. `newAsks` lists PRs with thread messages unseen in prior state; the first run is a
+`previousSettled`) once ended, yours, covered, or approved by you on the current head.
+Covered is the one rule also used for 👥 Covered and settled rows: GitHub's `reviewDecision` is
+APPROVED, review history is known, no latest review is a changes request or stale approval, and
+`live` reaches `minApprovals`. Aggregate approval alone never drops a previous ask. `newAsks` lists PRs with thread messages unseen in prior state; the first run is a
 `baseline` with none. Channel or GitHub failures appear in `errors` with `available: false` rows;
 an unreachable host is reported once (`kind: unreachable`, `key` is the host) and its remaining
 repositories are skipped;
@@ -225,7 +228,8 @@ Optional policy lives in the enclosing `workspace.json` (private config, never t
 ```
 
 `minApprovals` (default 1, per-repository override keyed as in `scope.repositories`) is the live
-approval count needed for 👥 Covered and for hiding settled rows; it adds to GitHub's own gate.
+approval count needed for 👥 Covered, for hiding settled rows and for dropping previous thread
+asks; it adds to GitHub's own gate, and a channel's stricter `minApprovals` wins for its asks.
 `automationReviewers` lists logins shown under 🤖 in Reviews and excluded from approval counts.
 Bot-like accounts are often plain users, so automation is never inferred from names or types.
 
