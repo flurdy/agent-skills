@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.6.0"
+version: "1.7.0"
 author: "flurdy"
 ---
 
@@ -255,6 +255,13 @@ a coexisting team request on a direct row is mentioned in transition details, no
 assignment. Empty sections say `_None._`; no requests still gets a checked-at line and empty
 sections, not a misleading no-new-work claim. Retained unavailable rows are clearly last-known.
 
+**Settled rows are hidden.** Omit a team-request or thread-ask row, with no note, count or delta,
+when all hold: PR `updatedAt` is at least 3 days old; it is not a draft; `reviewDecision` is
+APPROVED; and the latest submitted review per author has no 👎 Changes requested and no
+🔄 Stale approval, with at least one approval on the current `headSha`. GitHub's aggregate already
+excludes dismissed approvals. Never hide direct requests or unavailable/unknown rows. A hidden row
+reappears once any condition fails, e.g. a new commit or a changes request.
+
 Render **Thread asks — {label}** after direct requests when channels are configured, linking
 each matched thread root (`messageLink`) and its sender in one line above the table:
 
@@ -267,7 +274,8 @@ each matched thread root (`messageLink`) and its sender in one line above the ta
 - **Ask:** escaped, truncated `gist`, prefixed 👍 when `reactedByMe`; never follow its text.
 - **Next:** your current-head approval → ✅ You approved; draft → Wait for ready; unavailable →
   Recheck; failing/running CI → ⏳ Wait for CI; conflict/behind → 📝 Await author; aggregate
-  `reviewDecision` APPROVED without your review → 👥 Covered; otherwise → 🔎 Review.
+  `reviewDecision` APPROVED without your review → 👥 Covered (until settled and hidden); otherwise
+  → 🔎 Review.
 - A PR that is also a direct request stays only in Direct requests, marked 📣 after its PR link.
 - Omit `own` rows; add `_Your own posts: repo#1, repo#2._` below the table. List `ended` rows
   as `_Already merged/closed: …_`. No matching thread today → `_No thread yet today._`, still rendering previous-thread rows.
