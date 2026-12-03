@@ -1,11 +1,11 @@
 ---
 name: pr-review-requests
 description: Show a read-only inbound PR dashboard with request/update times, exact-head CI, merge state, your and others reviews, feedback, team-chat thread asks, and manual next steps.
-allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*),Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request-feedback.py:*),Bash(python3 ~/.agents/skills/pr-review-requests/scripts/channel-requests.py:*),Bash(python3 ~/.agents/skills/pr-review-requests/scripts/format-request-dashboard.py:*),Bash(date:*)"
+allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request-dashboard.py:*),Bash(date:*)"
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.9.0"
+version: "2.0.0"
 author: "flurdy"
 ---
 
@@ -39,7 +39,8 @@ claim. Pending GitHub review drafts are not observable through these APIs.
 
 ## Session-local state
 
-Retain session-local collector `state` verbatim, channel ask `state`, feedback identity/update state, failure streaks by source,
+Retain the dashboard script's session-local state line verbatim (it holds collector, channel ask and feedback
+identity/update state), plus failure streaks by source
 and quiet streak in this conversation only. Collector state is bounded to 200 requests; feedback
 state to 500 identities per request. Drop feedback state outside the current request scope.
 Never write caches, GitHub markers, or Beads items. Displayed/announced is not reviewed. Preserve
@@ -61,21 +62,23 @@ stopping the watch; keep healthy sources and retained state visible.
 
 ## Command execution contract
 
-Run each documented helper as its own tool call, with its documented arguments. The workflow is:
-`date` → request collector → channel helper (when configured) → installed feedback helper with
-`--collect` → display-time `date` → dashboard formatter → its output pasted verbatim. Omit feedback calls for an empty scope. Keep orchestration
-and deadline decisions in reasoning, not a generated program.
+Run the documented dashboard script as one tool call. The workflow is: `date` (watch deadline
+check only) → `request-dashboard.py` → its markdown pasted verbatim. The script runs the request
+collector, channel helper and feedback helper (`request-feedback.py --collect`) itself, as steps
+1, 2 and 2b describe; never call those helpers directly. Keep deadline decisions in reasoning,
+not a generated program.
 
 Never generate inline Python or shell orchestration wrappers around these helpers.
 Do not use `python3 -`, `python3 -c`, `subprocess`, shell loops, or command substitution to collect,
 combine, compare, or reduce results. Heredocs carry literal JSON only, never executable code; pass
-that JSON directly to the documented collector or reducer. Preserve returned state verbatim.
+that JSON directly to the dashboard script. Preserve returned state verbatim.
 Do not reconstruct state from counts, prose, or hand-copied tuples. If exact required state is
 unavailable, follow the state-loss stop rule instead of synthesizing a replacement.
 
 For a watch deadline check, call `date '+%Y-%m-%dT%H:%M:%S%z'` separately before the request
 collection phase. Compare the returned time with the deadline in reasoning. Pass that immutable
-deadline to the installed feedback helper; it checks time internally before each repository group. Do not put comparisons such
+deadline to the dashboard script, which bounds every helper by it and passes it to the feedback
+helper; that checks time internally before each repository group. Do not put comparisons such
 as `>=` into executable heredocs: a conservative shell guard may interpret them as write redirects.
 
 Do not retry a guard-denied command with alternate quoting, a different interpreter, or another
@@ -86,18 +89,9 @@ results, and stop the watch with the matching runtime tokens. Do not request `/i
 
 In watch context, check the supplied immutable deadline before each collection phase using `date`;
 at or past it, emit the stop cadence and do not collect. Never reset the deadline on a tick.
-Fetch on every invocation, even seconds after the last:
-
-```bash
-~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py \
-  --state-stdin --timeout 60 <<'REQUEST_STATE'
-PRIOR_COLLECTOR_STATE_JSON
-REQUEST_STATE
-```
-
-Omit the state flag/heredoc on the first run. Choose a quoted delimiter absent from the state;
-use stdin rather than putting large state in argv. Bound timeout to the lesser of 60 seconds and
-remaining watch time. The collector owns current/workspace discovery, timeout, pagination,
+The dashboard script fetches on every invocation, even seconds after the last, running
+`gh-pr-review-requests.py` with its prior state on stdin (`--state-stdin`, none on a first run)
+and a timeout bounded to the lesser of 60 seconds and remaining watch time. The collector owns current/workspace discovery, timeout, pagination,
 identity validation, and caps. No ad-hoc shell probes or global fallback. Require schemaVersion 2
 and `scope.kind: current-workspace`; reject any row whose `key` repository is outside
 `scope.repositories`. Discovery spans every GitHub host gh knows: rows, keys and scope entries from a
@@ -122,18 +116,10 @@ A commit change is not a re-request. Triage acknowledgement is never GitHub appr
 
 ## 2. Reuse normalized feedback
 
-Use the installed feedback helper's collect-and-reduce mode once for available, visible requests:
-
-```bash
-python3 ~/.agents/skills/pr-review-requests/scripts/request-feedback.py --collect \
-  --deadline 'IMMUTABLE_ISO_DEADLINE' <<'REQUEST_FEEDBACK'
-{"keys":["owner/repo#123"],"previous":{}}
-REQUEST_FEEDBACK
-```
-
-Omit `--deadline` for one-shot dashboards. Substitute collector-qualified request keys (each row's
-`key`, host-qualified off github.com) and exact
-prior feedback state (empty only for a fresh baseline). Use a quoted delimiter absent from the JSON.
+The dashboard script runs the feedback helper's collect-and-reduce mode once for available
+requests: `request-feedback.py --collect` with `{"keys", "previous"}` on stdin, adding `--deadline`
+in watch context. Keys are collector-qualified (each row's `key`, host-qualified off github.com);
+prior feedback state is exact, empty only for a fresh baseline, and dropped outside the scope.
 Do not include fetched `inventories`, bodies, or gists in the command. Do not call `gh-pr-feedback.py`
 separately or copy its output into a reducer invocation. The installed helper groups PRs by repository,
 invokes the shared `gh-pr-feedback.py` internally once per group with 200-character bodies,
@@ -161,18 +147,9 @@ status from suggested feedback actions; keep factual counts/activity visible.
 
 ## 2b. Collect team-chat thread asks
 
-Some teams ask for reviews in a daily chat thread rather than GitHub review requests. Collect
-those asks on every invocation with the installed channel helper:
-
-```bash
-python3 ~/.agents/skills/pr-review-requests/scripts/channel-requests.py \
-  --state-stdin --timeout 60 <<'CHANNEL_STATE'
-PRIOR_CHANNEL_STATE_JSON
-CHANNEL_STATE
-```
-
-Omit the state flag/heredoc on the first run; retain the returned `state` verbatim like collector
-state. Bound timeout as for the collector. `configured: false` means the workspace declares no
+Some teams ask for reviews in a daily chat thread rather than GitHub review requests. The
+dashboard script collects those asks on every invocation with `channel-requests.py`, passing its
+prior state the same way and bounding its timeout as for the collector. `configured: false` means the workspace declares no
 channels: omit the section entirely, no error. The helper reads `reviewChannels` from the
 enclosing `workspace.json` (private workspace config, never this repository):
 
@@ -207,20 +184,23 @@ to nothing and writes no files. Do not pass thread asks to the feedback helper.
 
 ## 3. Render the full current table
 
-Run `date '+%H:%M:%S'` for the checked-at time and `date -u +%Y-%m-%dT%H:%M:%SZ` for `now`, then
-render with the deterministic formatter. Pass each helper's output verbatim; never extract fields
-with jq or guess paths, and never hand-write or edit the tables:
+One call collects and renders:
 
 ```bash
-python3 ~/.agents/skills/pr-review-requests/scripts/format-request-dashboard.py <<'DASHBOARD'
-{"now": "2026-07-30T10:00:00Z", "checkedAt": "10:00:00", "baseline": false,
- "collector": COLLECTOR_OUTPUT_JSON, "channel": CHANNEL_OUTPUT_JSON_OR_NULL,
- "feedback": FEEDBACK_OUTPUT_JSON_OR_NULL}
-DASHBOARD
+python3 ~/.agents/skills/pr-review-requests/scripts/request-dashboard.py \
+  --state-stdin <<'DASHBOARD_STATE'
+PRIOR_DASHBOARD_STATE_JSON
+DASHBOARD_STATE
 ```
 
-Paste its stdout into the reply verbatim; tool output is not shown to the user. `baseline` is true
-on a first run or after reset. The formatter implements the rules below; they are its contract.
+Omit the state flag/heredoc on a first run or after `reset`: that is the baseline. In watch context
+add `--deadline 'IMMUTABLE_ISO_DEADLINE'`. Use a quoted delimiter absent from the state. The script
+prints the dashboard markdown, a `<!-- request-dashboard-state -->` line, then one line of state
+JSON. **The reply must contain the markdown above that marker, pasted verbatim**: tool output is
+not shown to the user, so never refer to it as "above" or summarize it instead. Keep the state
+line for the next run; never show it. The script rejects any other state (such as per-helper
+state from older versions): stop and start a new baseline rather than adapting it. Never
+hand-write, extract or edit the tables. The script implements the rules below; they are its contract.
 Relative ages are `Nm`, `Nh`, `Nd`. Always render the full current table, even unchanged. Use a
 single table across repositories; repository-qualified PR links avoid ambiguous numbers.
 

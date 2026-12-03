@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Render the pr-review-requests dashboard deterministically from helper outputs on stdin.
+"""Collect and render the pr-review-requests dashboard in one read-only run.
 
-Input: {"now": ISO-8601 UTC, "checkedAt": "HH:MM:SS", "baseline": bool,
-        "collector": gh-pr-review-requests.py output,
-        "channel": channel-requests.py output or null,
-        "feedback": request-feedback.py --collect output or null}.
-Policy comes from the enclosing workspace.json `reviewPolicy`:
+Runs the review-request collector, the team-chat channel helper and the feedback helper itself,
+then prints markdown (one summary line, headings and tables only), a STATE_MARKER line, and
+one line of JSON state to pass back on the next run with --state-stdin. No state on stdin means
+a fresh baseline. Policy comes from the enclosing workspace.json `reviewPolicy`:
 {"minApprovals": N, "repositories": {"host/owner/repo": N}, "automationReviewers": [login]}.
-Output is markdown: one summary line, then headings and tables only. Read-only.
 """
 from __future__ import annotations
 
+import argparse
+from datetime import datetime, timezone
 import importlib.util
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
-from typing import Any
+from time import monotonic
+from typing import Any, Callable
 
 SCRIPTS = Path(__file__).resolve().parent
 SETTLED_SECONDS = 3 * 24 * 3600
@@ -29,6 +31,13 @@ REVIEW_COLUMNS = ["PR", "Title", "Author", "Requested", "Updated", "CI", "Merge"
 ASK_COLUMNS = ["PR", "Title", "Author", "Asked", "Updated", "CI", "Merge", "Reviews", "Ask", "Next"]
 CHANGE_COLUMNS = ["PR", "Change", "Detail"]
 READY_TRANSITIONS = {"newly_requested", "re_requested", "head_changed", "ready"}
+STATE_MARKER = "<!-- request-dashboard-state -->"
+STATE_SCHEMA = 1
+COLLECTOR_SCRIPT = SCRIPTS.parents[1] / "pr-status/scripts/gh-pr-review-requests.py"
+CHANNEL_SCRIPT = SCRIPTS / "channel-requests.py"
+FEEDBACK_SCRIPT = SCRIPTS / "request-feedback.py"
+GRACE_SECONDS = 30
+FEEDBACK_SECONDS = 900
 
 
 def load(name: str, filename: str) -> Any:
@@ -246,7 +255,9 @@ def failures(collector: dict[str, Any], channel: dict[str, Any] | None,
             notes.append(f'⚠ {error.get("source") or "requests"} failed')
     if collector.get("failedRepositories"):
         notes.append(f'⚠ {len(collector["failedRepositories"])} repositories failed')
-    if collector.get("status") not in {"complete", None} and not notes:
+    if collector.get("status") == "failed":
+        notes.append("⚠ requests failed")
+    elif collector.get("status") not in {"complete", None} and not notes:
         notes.append("⚠ requests partial")
     for error in (channel or {}).get("errors") or []:
         if error.get("kind") == "unreachable":
@@ -378,14 +389,112 @@ def change_rows(collector: dict[str, Any], channel: dict[str, Any] | None, feedb
     return rows
 
 
-def main() -> int:
+Runner = Callable[[Path, list[str], str | None, float], str]
+
+
+def run_helper(script: Path, arguments: list[str], stdin: str | None, timeout: float) -> str:
+    completed = subprocess.run([sys.executable, str(script), *arguments], input=stdin, text=True,
+                               capture_output=True, timeout=timeout, check=False)
+    return completed.stdout
+
+
+def call(runner: Runner, script: Path, arguments: list[str], stdin: Any,
+         timeout: float) -> dict[str, Any] | None:
+    """Run one helper; None when it produced no JSON, which callers report as a failed source."""
     try:
-        payload = json.load(sys.stdin)
-        manifest = CHANNEL.find_workspace(Path.cwd())
-        config = json.loads(manifest.read_text()).get("reviewPolicy") if manifest else None
-        sys.stdout.write(render(payload, Policy(config)))
+        output = runner(script, arguments, None if stdin is None else json.dumps(stdin), timeout)
+        result = json.loads(output)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def failed(source: str) -> dict[str, Any]:
+    return {"status": "failed", "errors": [{"source": source, "message": "helper failed"}]}
+
+
+def collect(prior: dict[str, Any] | None, runner: Runner, timeout: float,
+            deadline: str | None, started: float) -> tuple[dict[str, Any], dict[str, Any]]:
+    prior = prior or {}
+
+    def remaining() -> float:
+        return max(1.0, timeout - (monotonic() - started))
+
+    def stateful(state: Any) -> tuple[list[str], Any]:
+        return (["--state-stdin"], state) if state is not None else ([], None)
+
+    arguments, stdin = stateful(prior.get("collector"))
+    collector = call(runner, COLLECTOR_SCRIPT, [*arguments, "--timeout", f"{remaining():.0f}"],
+                     stdin, remaining() + GRACE_SECONDS)
+    collector_state = prior.get("collector")
+    if collector and collector.get("status") != "failed" and collector.get("state") is not None:
+        collector_state = collector["state"]
+    collector = collector or failed("requests")
+
+    arguments, stdin = stateful(prior.get("channel"))
+    channel = call(runner, CHANNEL_SCRIPT, [*arguments, "--timeout", f"{remaining():.0f}"],
+                   stdin, remaining() + GRACE_SECONDS)
+    channel_state = channel["state"] if channel and channel.get("state") is not None else prior.get("channel")
+    if channel is None:
+        channel = {"configured": True, "channels": [], "asks": [], "ended": [], "newAsks": [],
+                   "errors": [{"source": "channel", "message": "helper failed"}]}
+
+    keys = [row["key"] for row in collector.get("requests") or [] if row.get("available", True)]
+    previous_feedback = prior.get("feedback") or {}
+    feedback_state = {key: previous_feedback[key] for key in keys if key in previous_feedback}
+    feedback = None
+    if keys:
+        arguments = ["--collect", *(["--deadline", deadline] if deadline else [])]
+        feedback = call(runner, FEEDBACK_SCRIPT, arguments,
+                        {"keys": keys, "previous": feedback_state}, FEEDBACK_SECONDS)
+        if feedback and isinstance(feedback.get("state"), dict):
+            feedback_state = feedback["state"]
+        feedback = feedback or {"summaries": {}, "deltas": [], "errors": [{"source": "feedback"}]}
+
+    payload = {"baseline": not prior, "collector": collector,
+               "channel": channel if channel.get("configured") else None, "feedback": feedback}
+    state = {"schemaVersion": STATE_SCHEMA, "collector": collector_state, "channel": channel_state,
+             "feedback": feedback_state,
+             "deadlineReached": bool((feedback or {}).get("deadlineReached"))}
+    return payload, state
+
+
+def load_policy(start: Path) -> Policy:
+    manifest = CHANNEL.find_workspace(start)
+    return Policy(json.loads(manifest.read_text()).get("reviewPolicy") if manifest else None)
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-stdin", action="store_true", help="read the prior run's state JSON")
+    parser.add_argument("--timeout", type=float, default=60.0, help="collector and channel budget, seconds")
+    parser.add_argument("--deadline", help="immutable watch deadline (ISO-8601 with timezone)")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None, runner: Runner = run_helper) -> int:
+    started = monotonic()
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        prior = json.load(sys.stdin) if args.state_stdin else None
+        if prior is not None and (not isinstance(prior, dict) or prior.get("schemaVersion") != STATE_SCHEMA):
+            raise ValueError("state is not request-dashboard state; run without --state-stdin for a new baseline")
+        timeout = args.timeout
+        if args.deadline:
+            end = datetime.fromisoformat(args.deadline)
+            timeout = min(timeout, (end - datetime.now(end.tzinfo)).total_seconds())
+            if timeout <= 0:
+                print(json.dumps({"deadlineReached": True}))
+                return 0
+        payload, state = collect(prior, runner, timeout, args.deadline, started)
+        now = datetime.now(timezone.utc)
+        payload["now"] = now.isoformat()
+        payload["checkedAt"] = now.astimezone().strftime("%H:%M:%S")
+        sys.stdout.write(render(payload, load_policy(Path.cwd())))
+        print(STATE_MARKER)
+        print(json.dumps(state, separators=(",", ":")))
     except (ValueError, KeyError, TypeError) as error:
-        print(f"format-request-dashboard: {error}", file=sys.stderr)
+        print(f"request-dashboard: {error}", file=sys.stderr)
         return 1
     return 0
 

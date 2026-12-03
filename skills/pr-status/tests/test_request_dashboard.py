@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-SCRIPT = Path(__file__).parents[2] / "pr-review-requests/scripts/format-request-dashboard.py"
-SPEC = importlib.util.spec_from_file_location("format_request_dashboard", SCRIPT)
+SCRIPT = Path(__file__).parents[2] / "pr-review-requests/scripts/request-dashboard.py"
+SPEC = importlib.util.spec_from_file_location("request_dashboard", SCRIPT)
 DASHBOARD = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = DASHBOARD
 SPEC.loader.exec_module(DASHBOARD)
@@ -147,16 +148,81 @@ class DashboardTest(unittest.TestCase):
             {"kind": "unreachable", "key": "ghe.example.com"}]}
         self.assertIn("⚠ ghe.example.com unreachable (network/VPN?)", render(collector=collector))
 
-    def test_cli_reads_workspace_policy(self):
+    def test_policy_is_read_from_enclosing_workspace(self):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "workspace.json").write_text(json.dumps(
                 {"reviewPolicy": {"repositories": {"acme/widgets": 3}}}))
-            payload = {"now": NOW, "checkedAt": "10:00:00",
-                       "collector": {"status": "complete", "requests": [pull(1, requestSource="team", **SETTLED)]}}
-            result = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(payload), cwd=directory,
-                                    capture_output=True, text=True, check=True)
-        self.assertIn("widgets#1", result.stdout)
+            nested = Path(directory, "repos/widgets")
+            nested.mkdir(parents=True)
+            policy = DASHBOARD.load_policy(nested)
+        self.assertEqual(policy.minimum("acme/widgets#1"), 3)
+        self.assertEqual(policy.minimum("acme/other#1"), 1)
 
+
+class FakeHelpers:
+    def __init__(self, outputs):
+        self.outputs = outputs
+        self.calls = []
+
+    def __call__(self, script, arguments, stdin, timeout):
+        self.calls.append((script.name, arguments, None if stdin is None else json.loads(stdin)))
+        output = self.outputs[script.name]
+        return output if isinstance(output, str) else json.dumps(output)
+
+
+REQUESTS = {"status": "complete", "requests": [pull(1, requestSource="user")], "transitions": [],
+            "state": {"hosts": {"github.com": {"entries": []}}}}
+CHANNEL_OUT = {"configured": False, "state": {"seenMessages": ["9"]}}
+FEEDBACK_OUT = {"summaries": {"acme/widgets#1": {"complete": True}}, "deltas": [], "errors": [],
+                "state": {"acme/widgets#1": {"review:1": {}}}, "deadlineReached": False}
+
+
+class CollectTest(unittest.TestCase):
+    def helpers(self, **overrides):
+        outputs = {"gh-pr-review-requests.py": REQUESTS, "channel-requests.py": CHANNEL_OUT,
+                   "request-feedback.py": FEEDBACK_OUT}
+        outputs.update(overrides)
+        return FakeHelpers(outputs)
+
+    def test_first_run_is_baseline_without_state_flags(self):
+        fake = self.helpers()
+        payload, state = DASHBOARD.collect(None, fake, 60, None, DASHBOARD.monotonic())
+        self.assertTrue(payload["baseline"])
+        self.assertNotIn("--state-stdin", fake.calls[0][1])
+        self.assertEqual(fake.calls[2][2], {"keys": ["acme/widgets#1"], "previous": {}})
+        self.assertIsNone(payload["channel"])
+        self.assertEqual(state["collector"], REQUESTS["state"])
+        self.assertEqual(state["channel"], {"seenMessages": ["9"]})
+        self.assertEqual(state["feedback"], FEEDBACK_OUT["state"])
+
+    def test_prior_state_is_forwarded_and_kept_on_failure(self):
+        prior = {"schemaVersion": 1, "collector": {"old": True}, "channel": {"seenMessages": ["1"]},
+                 "feedback": {"acme/widgets#1": {"old": {}}, "acme/gone#2": {}}}
+        fake = self.helpers(**{"gh-pr-review-requests.py": {**REQUESTS, "status": "failed", "requests": []},
+                               "channel-requests.py": "not json"})
+        payload, state = DASHBOARD.collect(prior, fake, 60, None, DASHBOARD.monotonic())
+        self.assertEqual(fake.calls[0][2], {"old": True})
+        self.assertIn("--state-stdin", fake.calls[1][1])
+        self.assertFalse(payload["baseline"])
+        self.assertEqual(state["collector"], {"old": True})
+        self.assertEqual(state["channel"], {"seenMessages": ["1"]})
+        self.assertEqual(state["feedback"], {})
+        self.assertEqual(len(fake.calls), 2, "no feedback call for an empty scope")
+        out = DASHBOARD.render({**payload, "now": NOW, "checkedAt": "10:00:00"}, DASHBOARD.Policy(None))
+        self.assertIn("⚠ requests failed", out)
+        self.assertIn("⚠ channel failed", out)
+
+    def test_cli_prints_dashboard_marker_and_state(self):
+        fake = self.helpers()
+        with mock.patch("sys.stdin", io.StringIO("")), mock.patch("sys.stdout", new=io.StringIO()) as out:
+            self.assertEqual(DASHBOARD.main([], runner=fake), 0)
+        dashboard, state = out.getvalue().split(DASHBOARD.STATE_MARKER + "\n")
+        self.assertIn("· baseline", dashboard)
+        self.assertEqual(json.loads(state)["schemaVersion"], 1)
+
+    def test_cli_rejects_foreign_state(self):
+        with mock.patch("sys.stdin", io.StringIO('{"hosts": {}}')), mock.patch("sys.stderr", new=io.StringIO()):
+            self.assertEqual(DASHBOARD.main(["--state-stdin"], runner=self.helpers()), 1)
 
 if __name__ == "__main__":
     unittest.main()

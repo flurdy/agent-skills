@@ -69,7 +69,8 @@ for invariant in ('schemaVersion 2', '--state-stdin', 'pending display', 'legacy
     assert invariant in summary, f'missing retained upstream safeguard: {invariant}'
 for invariant in (
     '## Command execution contract',
-    'Run each documented helper as its own tool call',
+    'Run the documented dashboard script as one tool call',
+    'never call those helpers directly', 'request-dashboard.py', 'pasted verbatim',
     'Never generate inline Python or shell orchestration wrappers',
     'Do not use `python3 -`, `python3 -c`, `subprocess`, shell loops, or command substitution',
     'Heredocs carry literal JSON only, never executable code',
