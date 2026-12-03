@@ -63,3 +63,5 @@ the private client layer (`agent-skills-private`).
   behavior local rather than creating premature shared abstractions.
 - Document required runtimes and external commands in the owning `SKILL.md`, including
   whether the skill fails clearly or degrades gracefully when a dependency is unavailable.
+- Tests create temporary files through `tempfile` or `mktemp` and remove them. `make test-*`
+  recipes run with a private `TMPDIR` (`scripts/isolated-tmp-shell.sh`), so never hard-code `/tmp`.

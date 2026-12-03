@@ -38,6 +38,7 @@ help:
 	@echo "make test-assemble"
 	@echo "make test-contract-check"
 	@echo "make test-portability"
+	@echo "make test-isolated-tmp"
 	@echo "make test-prompt-catalog"
 	@echo "make test-table-glyphs"
 	@echo "make test-session-boundaries"
@@ -121,7 +122,7 @@ clean-code:
 
 # Every test-* suite. test-pr-feedback-actions and the individual watch-* suites
 # are omitted because test-pr-feedback and test-watch-protocols already run them.
-TEST_TARGETS := test-validate-skills test-assemble test-session-boundaries test-portability test-prompt-catalog test-table-glyphs test-contract-check test-artifact-hygiene \
+TEST_TARGETS := test-validate-skills test-assemble test-session-boundaries test-portability test-isolated-tmp test-prompt-catalog test-table-glyphs test-contract-check test-artifact-hygiene \
   test-second-opinion test-trello-beads test-project-brief test-outstanding-work test-skill-pilot \
   test-architect test-do-i-need-this test-pedantic-review test-verify-task test-sanity-check test-skills-review test-reassess test-pair-programming test-peer-session test-workspace-sync test-dependabot-remediation test-plan-to-backlog test-triage test-beads test-beads-setup test-beads-migrate test-next test-landscape test-handoffs \
   test-pi-spend test-prompt-patterns test-pickup test-review-pr test-thoughtbox test-pr-status test-pr-reviewers test-review-requests test-pr-feedback \
@@ -129,6 +130,9 @@ TEST_TARGETS := test-validate-skills test-assemble test-session-boundaries test-
   test-today test-wrap-up test-watch-protocols test-watch-telemetry test-model-update-check test-vulnerability-triage
 
 test: $(TEST_TARGETS)
+
+# Every test-* recipe line runs with a private TMPDIR that is removed afterwards.
+test-%: SHELL := $(ROOT_DIR)/scripts/isolated-tmp-shell.sh
 
 # The gate a change should pass before review.
 check: clean-code lint-python validate-skills security-scan test
@@ -154,6 +158,11 @@ test-session-boundaries:
 
 test-portability:
 	@python3 -m unittest discover -s tests -p 'test_portability.py'
+
+.PHONY: test-isolated-tmp
+
+test-isolated-tmp:
+	@python3 -m unittest discover -s tests -p 'test_isolated_tmp.py'
 
 .PHONY: test-prompt-catalog test-table-glyphs
 
