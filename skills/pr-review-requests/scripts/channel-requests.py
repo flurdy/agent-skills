@@ -177,7 +177,7 @@ def group_mentions(mentions: list[dict], qualify: Any) -> dict[str, dict[str, An
         ask = asks.setdefault(key, {
             "key": key, "host": mention["host"], "repository": mention["repository"],
             "number": mention["number"], "firstAskedAt": mention["at"], "askers": [],
-            "askCount": 0, "postedByMe": False, "messageIds": [], "previous": True,
+            "askCount": 0, "postedByMe": False, "messageIds": [], "previous": True, "channels": [],
         })
         ask["previous"] = ask["previous"] and mention["previous"]
         ask["askCount"] += 1
@@ -185,6 +185,8 @@ def group_mentions(mentions: list[dict], qualify: Any) -> dict[str, dict[str, An
         ask["postedByMe"] = ask["postedByMe"] or mention["fromMe"]
         if mention["sender"] and mention["sender"] not in ask["askers"]:
             ask["askers"].append(mention["sender"])
+        if mention.get("channel") and mention["channel"] not in ask["channels"]:
+            ask["channels"].append(mention["channel"])
         ask["messageIds"].append(mention["messageId"])
         for field in ("messageLink", "gist", "reactionCount", "reactedByMe"):
             ask[field] = mention[field]
