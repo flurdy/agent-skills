@@ -4,6 +4,7 @@ from datetime import date, datetime
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,7 @@ class ThreadSelectionTest(unittest.TestCase):
 class ConfigTest(unittest.TestCase):
     def write(self, manifest):
         directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
         (directory / "workspace.json").write_text(json.dumps(manifest))
         nested = directory / "repos" / "one"
         nested.mkdir(parents=True)
@@ -105,9 +107,6 @@ class ConfigTest(unittest.TestCase):
 
 class CollectTest(unittest.TestCase):
     def run_collect(self, previous, snapshots, workspace=None):
-        directory = Path(tempfile.mkdtemp())
-        (directory / "workspace.json").write_text(json.dumps(
-            {"reviewChannels": [CONFIG], **(workspace or {})}))
         listing = subprocess.CompletedProcess([], 0, json.dumps(
             {"data": MESSAGES, "metadata": {"has_more": False}}), "")
 
@@ -121,7 +120,8 @@ class CollectTest(unittest.TestCase):
             def fetch_repository(self, repository, numbers, **_):
                 return [snapshots[(self.host, repository, number)] for number in numbers]
 
-        with mock.patch.object(CHANNEL.subprocess, "run", return_value=listing) as run, \
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(CHANNEL.subprocess, "run", return_value=listing) as run, \
                 mock.patch.object(CHANNEL, "load_collector", return_value=COLLECTOR), \
                 mock.patch.object(COLLECTOR, "GhClient", Client), \
                 mock.patch.object(COLLECTOR, "known_github_hosts",
@@ -129,7 +129,9 @@ class CollectTest(unittest.TestCase):
                 mock.patch.object(CHANNEL, "datetime") as clock:
             clock.now.return_value.astimezone.return_value.date.return_value = TODAY
             clock.fromisoformat = datetime.fromisoformat
-            result = CHANNEL.collect(previous, 5, directory)
+            Path(directory, "workspace.json").write_text(json.dumps(
+                {"reviewChannels": [CONFIG], **(workspace or {})}))
+            result = CHANNEL.collect(previous, 5, Path(directory))
         self.assertEqual(["chat", "messages", "--since", "2026-07-26", "--limit", "500"],
                          run.call_args.args[0])
         return result
@@ -202,11 +204,11 @@ class ApprovalSummaryTest(unittest.TestCase):
         self.assertEqual(2, CHANNEL.required_approvals({"key": "acme/other#1"}, policy))
 
     def test_rejects_non_positive_minimum(self):
-        directory = Path(tempfile.mkdtemp())
-        (directory / "workspace.json").write_text(json.dumps(
-            {"reviewChannels": [{**CONFIG, "minApprovals": 0}]}))
-        with self.assertRaises(CHANNEL.ChannelError):
-            CHANNEL.load_channels(directory / "workspace.json")
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory, "workspace.json")
+            manifest.write_text(json.dumps({"reviewChannels": [{**CONFIG, "minApprovals": 0}]}))
+            with self.assertRaises(CHANNEL.ChannelError):
+                CHANNEL.load_channels(manifest)
 
 
 PREVIOUS = (None, "acme/widgets", 98)
