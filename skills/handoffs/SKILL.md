@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agent
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.27.0"
+version: "0.27.1"
 author: "flurdy"
 ---
 
@@ -19,7 +19,7 @@ Browse handoff files written by `/wrap-up` (in `~/.agents/handoffs/`) and pick o
 - After `/landscape` flagged that recent handoffs exist for this repo.
 - Searching for an older thread — `ls ~/.agents/handoffs/` is grep-friendly, but this skill renders the metadata table.
 
-> **Not sure whether to resume a handoff or start fresh work?** That's a morning orientation call, not a handoffs call — run `/landscape` first. Its `**Next:**` line arbitrates resume-a-handoff vs `/next safe` from the full picture (Jira, PRs, beads, working copy). Come here once you've decided to resume a thread.
+> **Not sure whether to resume a handoff or start fresh work?** Run `/landscape resume` first for an offline recommendation. Come here once you've decided to resume a thread.
 
 ## What it does
 

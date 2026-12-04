@@ -248,6 +248,28 @@ class SessionBoundaries(unittest.TestCase):
         for required in ("/landscape quick", "### 1. 📋 Jira", "### 2. 🔀 PRs", "### 4. 📍 Working copy", "Only the full/quick modes", "display order, not a selectable"):
             self.assertIn(required, text)
 
+    def test_landscape_modes_share_the_local_fallback(self):
+        text = skill("landscape")
+        resume = text.split("## Resume mode", 1)[1].split("## What It Shows", 1)[0]
+        self.assertIn("[shared local fallback](#shared-local-fallback)", resume)
+        fallback = resume.split("### Shared local fallback", 1)[1]
+        priorities = re.findall(r"(?m)^\d+\. \*\*(.+?)\*\* (.+)$", fallback)
+        self.assertEqual([name for name, _ in priorities], [
+            "Working-copy risk.", "Live current-repo handoff.", "Tracker claims.",
+            "Unclassified member handoffs.", "Ready work.", "No actionable local evidence.",
+        ])
+        # An off-branch live handoff still wins over a single claim in either mode.
+        self.assertIn("otherwise the newest live row", priorities[1][1])
+        self.assertIn("`/handoffs`", priorities[1][1])
+        self.assertIn("`/next safe`", priorities[4][1])
+        full = text.split("### 5. Next step suggestion", 1)[1].split("## Failure modes", 1)[0]
+        finish, local = full.split("[shared local fallback](#shared-local-fallback)", 1)
+        self.assertIn("suggest merging it", finish)
+        self.assertIn("suggest `/review-pr owner/repo#N`", finish)
+        self.assertNotIn("`/next", full)
+        self.assertIn("`---CURRENT-REPO-LIVE---`", local)
+        self.assertIn("run `/landscape resume` first", skill("handoffs").lower())
+
     def test_landscape_review_requests_are_full_mode_only_and_degrade(self):
         text = skill("landscape")
         section = text.split("### 2b. 👀 Review requests", 1)[1].split("### 3. 🎯 Beads", 1)[0]

@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*)
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.15.3"
+version: "0.15.4"
 author: "flurdy"
 ---
 
@@ -46,6 +46,7 @@ A failed/missing helper or malformed section is unavailable, never an empty-succ
 healthy sources; summarize unavailable source names in one diagnostics line and point to the full
 owner for details. Missing optional tools do not authorize installation or authentication.
 
+Use the [shared local fallback](#shared-local-fallback) for `**Next:**`.
 Output at most **15 lines**, including headings/blank lines. Do not reproduce the full helper tables.
 Each field below stays one line: sanitize embedded newlines in labels, show at most three recent
 handoff slugs and three owner-qualified claim IDs, and use `+N more` for the rest. All tracker claims
@@ -62,12 +63,21 @@ Sources: {unavailable/partial sources, or local snapshot; remote liveness not ch
 **Next:** {one recommendation, never an action taken}
 ```
 
-Recommendation order: unresolved working-copy risk → inspect that risk; eligible current-repo
-handoff on the current branch (or newest eligible handoff) → `/handoffs`; claims → inspect the
-identified claim rather than assuming it belongs to this session; unclassified member handoffs →
-`/handoffs`; ready work → `/next safe`; otherwise `/triage`. When relevant evidence is unavailable,
-recommend resolving that gap instead of declaring there is no work. Recommendations carry no
-selection indexes or automatic claim; `/handoffs` owns loading/recovery and `/next` owns claiming.
+### Shared local fallback
+
+Use the first applicable recommendation, in this order, in resume, full and quick modes. Full
+and quick first consider their [finish/unblock actions](#5-next-step-suggestion).
+
+1. **Working-copy risk.** Inspect the unresolved local risk.
+2. **Live current-repo handoff.** Suggest `/handoffs` for the newest live row on the cwd branch, otherwise the newest live row. An off-branch live handoff still takes precedence over a tracker claim.
+3. **Tracker claims.** Suggest inspecting the owner-qualified claim (or reviewing the claims if several); session activity is unverified.
+4. **Unclassified member handoffs.** Suggest browsing them in `/handoffs`; a raw count does not establish liveness.
+5. **Ready work.** Suggest `/next safe`; landscape does not check leases or select a bead.
+6. **No actionable local evidence.** If relevant evidence is unavailable, suggest resolving that gap and name the source. Otherwise suggest `/triage`.
+
+Use `---CURRENT-REPO-LIVE---` for handoff eligibility, not `---CURRENT-REPO-LATEST---`, which
+can name a finished handoff. Recommendations carry no selection indexes or automatic claim;
+`/handoffs` owns loading/recovery and `/next` owns claiming.
 
 ## What It Shows
 
@@ -512,16 +522,10 @@ After all blocks render, add a short footer with a concrete next step, picked fr
 - If a sibling service repo has **unpushed commits** or uncommitted work → suggest pushing/committing it (name the repo).
 - If §2b shows a direct, non-draft review request with ✅ CI → suggest `/review-pr owner/repo#N` for the oldest one. Someone is waiting on you, so this ranks ahead of picking new work. Never suggest it from team-only, draft, failing, running or unknown-CI rows.
 
-Once those "finish / unblock" actions are clear, the suggestion becomes a **pick-what-to-work-on** decision. This is the morning "resume a handoff or start fresh?" question — arbitrate it here rather than leaving the user to choose between `/handoffs` and `/next`. Use the handoff signals from §4 (`current_repo_recent_live` and the `---CURRENT-REPO-LATEST---` `{slug}|{branch}|{date}` line):
-
-- If a recent live handoff is on the **current branch** (its `{branch}` equals `---BRANCH---`, which in workspace-root mode is the 📍 row's branch — handoffs are recorded per repo, so this stays the cwd repo's branch either way) → strongest resume signal: you're already sitting on its branch and it carries the open threads + suggested next step the bare branch doesn't. Suggest `Resume {slug} — /handoffs`.
-- If exactly one in-progress bead **and no** current-branch handoff → suggest inspecting that claim
-  (show its owning repository and ID); tracker status is not permission to take it over.
-- If nothing decisive above but a recent live handoff exists (`current_repo_recent_live > 0`) → **lead with the handoff and name the fallback in one sentence**, e.g. `Resume {slug} (last session's thread) via /handoffs — or /next safe for fresh work.` A warm thread beats a cold start, but the user keeps the choice.
-- If no live handoff and nothing in progress but ready beads exist → suggest `/next`.
-- If nothing above applies and Beads or one of its stores was unavailable → suggest resolving that
-  gap (name the store); do not conclude there is no work.
-- Otherwise → suggest `/triage` or pulling a Jira ticket.
+If none of those finish/unblock actions applies, use the [shared local fallback](#shared-local-fallback)
+with the evidence already collected in §3 and §4: Beads claims and ready rows, working-copy
+risks, `---CURRENT-REPO-LIVE---`, and the unclassified workspace member count. Match handoffs
+against the cwd repository's branch (the 📍 row at a workspace root). Do not run resume mode again.
 
 Format as one line:
 
@@ -530,7 +534,7 @@ Format as one line:
 **Next:** _{suggestion}_
 ```
 
-Single sentence. Pick one action — don't list a menu. The one exception is the handoff-fallback branch above, which deliberately names a single fallback (`Resume {slug} … — or /next safe …`) so the morning "resume or start fresh?" choice stays visible in one sentence.
+Single sentence. Pick one action — don't list a menu.
 
 ## Failure modes
 
