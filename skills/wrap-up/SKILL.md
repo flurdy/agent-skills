@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/wrap-up/scripts/header.sh:*), Bash(~/.agen
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.20.2"
+version: "0.20.3"
 author: "flurdy"
 ---
 
@@ -26,8 +26,7 @@ Produce a tidy end-of-day snapshot so the next session can resume from a paste, 
 3. Settings/tracker drift — report risks and name their separate review workflow; do not repair them.
 4. Paste-ready **Resume block** capturing topic, decisions, open threads, and where to pick up.
 5. Atomically save and read-back verify the resume block at `~/.agents/handoffs/YYYY-MM-DD-{slug}.md`; prompt only on collision/overwrite or when choosing a different name.
-6. Optionally point to `/handoffs-tidy` for a separately requested archive review; do not invoke it.
-7. Reminder to leave the client manually with its own command — the skill cannot exit for you.
+6. Reminder to leave the client manually with its own command — the skill cannot exit for you.
 
 ## Important — client-specific commands
 
@@ -470,7 +469,16 @@ are not expanded:
 WRAP_UP_HANDOFF_EOF
 ```
 
-The helper requires Python 3.10+, accepts at most 64 KiB of UTF-8, and returns one JSON object with `schemaVersion: "wrap-up-save/v1"`. It rejects malformed identity arguments, empty input, missing/out-of-order/empty required fields, NUL bytes, a mismatching first-line header, symlink/non-regular targets, and stale overwrite approval. Structure checks catch common truncation, not semantically incomplete prose; byte verification binds the submitted block, not the conversation transcript. It writes mode `0600` through a same-directory temporary file, installs a new target without clobbering, then reopens it without following symlinks and verifies the exact bytes and file identity. The target path is always `$HOME/.agents/handoffs/{date}-{slug}.md`; do not supply or substitute another path. The helper creates only that `handoffs` directory (mode `0700`) beneath an existing, non-symlinked `~/.agents`. While the retired `~/.claude/handoffs/` still exists it returns `failure` with reason `legacy-storage-present` and writes nothing: report that handoff storage must be migrated first (a separately approved whole-directory move), and never fall back to the legacy path or a shell write.
+The helper requires Python 3.10+, accepts at most 64 KiB of UTF-8, and returns one JSON object
+with `schemaVersion: "wrap-up-save/v1"`. Submit the complete §4 block with a matching first-line
+header. A verified save attests to the submitted bytes, not to the completeness of the summary.
+The exact expected path is `$HOME/.agents/handoffs/{date}-{slug}.md`; never substitute another.
+See [save-handoff.py](scripts/save-handoff.py) for input validation and the atomic write and
+read-back implementation.
+
+The helper writes nothing while the retired `~/.claude/handoffs/` exists (`legacy-storage-present`).
+Report that it needs a separately approved whole-directory migration. Never fall back to the
+legacy path or an unchecked shell write.
 
 #### Verified new save
 
@@ -479,8 +487,8 @@ The normal no-collision call needs no user prompt. Treat it as saved only when t
 - `"status": "saved"`
 - the exact expected absolute `path`
 - `mode: "new"`
-- a lowercase 64-character `sha256`
-- a positive `bytes` count
+- a 64-character lowercase hexadecimal `sha256`
+- a positive integer `bytes` count
 
 Only after those postconditions pass may you print:
 
@@ -516,11 +524,10 @@ Omit `Saved to` and every `cat` command. On overwrite verification or directory-
 
 Missing Python, denied execution, or unsupported filesystem operations also mean unverified. Do not broaden permissions, change the user's handoff directory, or fall back to an unchecked write. The visible resume block remains the manual recovery path.
 
-### 5a. 🗂️ Tidy superseded handoffs → `/handoffs-tidy`
+### 5a. 🗂️ Tidy older handoffs
 
-Archiving belongs to a separately requested `/handoffs-tidy` run. After saving, mention that
-handoff if older context may need review; do not invoke it or inspect archive candidates here.
-Wrap-up does not touch `~/.agents/handoffs/archive/`.
+After saving, optionally point to [`/handoffs-tidy`](../handoffs-tidy/SKILL.md) for a separate
+archive review. Do not invoke it, inspect archive candidates, or touch the archive here.
 
 ### 6. Footer
 
