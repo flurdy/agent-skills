@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-sna
 model-tier: premium
 model: opus
 effort: xhigh
-version: "2.7.0"
+version: "2.8.0"
 author: "flurdy"
 ---
 
@@ -90,6 +90,8 @@ Gate on its status:
 - `partial` — name every unavailable/truncated source; do not issue a definitive verdict.
 - `stale` — stop and report the expected and observed revisions; never present mixed-SHA evidence.
 - `failed` — stop and report the bounded error; do not infer that missing evidence is empty.
+
+A manual review without a verdict still ends with the §9 **Recommendation** line.
 
 Draft or closed/merged state remains explicit in `target`; do not treat it as an open review.
 
@@ -276,6 +278,9 @@ If genuinely empty, emit:
 ### Draft Comments
 **Overall:** ...
 - path:line — ...
+
+### Recommendation
+**{Approve | Request changes | Discuss before approving}** — {basis}
 ```
 
 Link the heading to `target.url`, and write any other PR reference as an explicit link too: a bare
@@ -300,6 +305,29 @@ Verdict rules:
   when linked, and unresolved comments are `None.`. Listed limitations do not block it unless an
   unread test region is needed to support a claim.
 - No definitive verdict for `partial`, `stale`, or `failed` snapshots.
+
+Recommendation rules:
+
+End every manual review with **Recommendation**, after any Draft Comments, so the reviewer action
+is the last section on screen. It restates the Verdict in reviewer terms and never decides
+separately:
+
+| Verdict | Recommendation |
+|---|---|
+| Safe to merge | Approve |
+| Needs changes | Request changes |
+| Needs discussion | Discuss before approving |
+| None (`partial`, `stale`, or `failed`) | No recommendation: snapshot {partial\|stale\|failed} |
+
+- The basis is one sentence naming what decided it: exact-head CI, ACs, unresolved comments,
+  blocking concerns, and any limitation that matters. For no recommendation, name the missing,
+  stale, or failed evidence instead.
+- State uncertainty in words from that evidence; no confidence score or percentage.
+- Name a draft, merged, or closed PR in the basis; the label still follows the Verdict.
+- A review that stops early (§2 or §7) or is `partial` has no Verdict to restate and still ends
+  with this section.
+- It is advice for the human reviewer. This skill still submits no approval, change request, or
+  comment, and `--automation` output is unchanged: it has no such field.
 
 ### Automation output
 

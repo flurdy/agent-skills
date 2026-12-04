@@ -58,9 +58,32 @@ for invariant in \
     'jiraSummary' \
     'Follow-up turns after the verdict' \
     'merged or closed, or the head moved' \
+    '| Safe to merge | Approve |' \
+    '| Needs changes | Request changes |' \
+    '| Needs discussion | Discuss before approving |' \
+    'No recommendation: snapshot' \
+    'after any Draft Comments' \
+    'no confidence score or percentage' \
+    'stops early' \
+    '"verdict": "safe-to-merge|needs-changes|needs-discussion|null"' \
     'Unresolved Reviewer Comments'; do
     assert_contains "$invariant"
 done
+
+# The manual template ends with the reviewer action, after the verdict and any draft comments.
+manual_headings=$(awk '
+    /^### Manual output$/ { manual = 1; next }
+    manual && /^```markdown$/ { block = 1; next }
+    block && /^```$/ { exit }
+    block && /^### / { print }
+' "$SKILL")
+[[ "$(tail -n 3 <<< "$manual_headings")" == $'### Verdict\n### Draft Comments\n### Recommendation' ]] \
+    || fail 'manual output must end with Verdict, Draft Comments, then Recommendation'
+
+# The recommendation is manual-only: automation JSON keeps its fields.
+if awk '/^### Automation output$/ { automation = 1 } automation' "$SKILL" | grep -Fqi '"recommendation"'; then
+    fail 'automation output must not gain a recommendation field'
+fi
 
 if grep -Fq 'gh pr view {PR_NUMBER}' "$SKILL"; then
     fail 'review-pr must not document cwd-scoped PR fetching'
