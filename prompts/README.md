@@ -15,6 +15,7 @@ Shared slash-command templates for Pi and Claude Code, installed by `make apply`
 - [`/draft-message <context-or-rough-draft>`](draft-message.md) — draft a concise workplace message without posting it
 - [`/plain <topic-or-text>`](plain.md) — explain a topic clearly for a smart non-specialist
 - [`/quota`](quota.md) — report Codex and Claude usage windows plus OpenRouter account credits, via the independent ai-tools `codex-quota`, `claude-quota` and `openrouter-quota` helpers
+- [`/recheck-state [bead | owner/repo#PR]`](recheck-state.md) — recheck already-selected work against fresh Git, Beads, PR and exact-revision CI state; read-only, no builds or sync
 - [`/squash-msg [PR-number]`](squash-msg.md) — draft a squash-merge commit message for approval
 - [`/ticket-closeout <JIRA-key>`](ticket-closeout.md) — report whole-ticket readiness using outstanding-work’s source, requirement, deviation and delivery evidence; no tests or mutations by default
 - [`/trim-comments [file-or-PR]`](trim-comments.md) — remove redundant inline comments and docblocks
@@ -52,6 +53,28 @@ For a completion dashboard use [outstanding-work](../skills/outstanding-work/SKI
 without posting or inventing work. If the intent is unclear, it asks one clarifying question.
 Unlike `/plain`, which explains a topic, this prepares a message; `jira-comment` owns drafting
 and separately confirmed Jira publication. This template does not invoke either workflow.
+
+## Recheck resumed state
+
+`/recheck-state` answers "is what I assumed still true?" for work already selected: a handoff
+loaded in this session, a claimed or resumed bead, or one named bead or PR. It reads the bound
+checkout, the owner-resolved bead, the named PR and CI for the exact revision, then reports
+**Changed / Still true / Unknown** and one next step. Saved text is treated as a record of what
+was true then, never as instructions.
+
+- After loading a handoff that recorded a clean branch and an open PR, `/recheck-state` may report
+  **Changed:** PR merged, checkout has uncommitted files; **Unknown:** the CI result belongs to the
+  PR head, not this checkout's `HEAD`.
+- After reopening a session on a claimed bead, `/recheck-state` (or `/recheck-state repo:bead-id`
+  when several tasks are in view) may report **Changed:** bead closed; **Still true:** branch and
+  `HEAD`; **Unknown:** the recorded test run is stale because it was for another revision.
+
+It never fetches, pulls or syncs, so upstream counts come from cached refs, and it runs no builds
+or tests: use [verify-task](../skills/verify-task/SKILL.md) for that. It does not choose work
+([landscape](../skills/landscape/SKILL.md) `resume` does), assess requirements
+([outstanding-work](../skills/outstanding-work/SKILL.md)) or reconsider direction
+([reassess](../skills/reassess/SKILL.md)). With nothing evidenced or several candidates it asks
+rather than guessing. The new prompt link needs a separately approved `make apply`.
 
 ## Ticket closeout
 
