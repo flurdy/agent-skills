@@ -50,6 +50,23 @@ class SkillsReviewContractTests(unittest.TestCase):
             with self.subTest(obsolete=obsolete):
                 self.assertNotIn(obsolete, text)
 
+    def test_rotation_is_optional_and_stateless(self):
+        text = self.text()
+        sampling = text.split("## 3.", 1)[1].split("## 4.", 1)[0]
+        self.assertLess(
+            sampling.index("Select explicit in-scope targets and relevant clusters"),
+            sampling.index("If the sample still needs an optional workflow"),
+        )
+        for term in (
+            "canonical candidates once in catalog order", "alphabetical order", "zero-based index",
+            "day-of-year % N", "Jan 1 = 1", "skip already selected skills",
+            "do not rank the catalog by size", "Stop when the focused sample is sufficient",
+            "Same-day repeats are fine", "do not read or write sampling history",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, sampling)
+        self.assertRegex(text, r"\*\*Coverage:\*\* \{[^}]*rotation date and start skill if used")
+
     def test_skeptical_necessity_default(self):
         text = self.text()
         for term in (
@@ -97,6 +114,7 @@ class SkillsReviewContractTests(unittest.TestCase):
         required = {
             "healthy", "necessity-test", "prescription-versus-safety", "cross-skill-conflict",
             "missing-evidence", "partial-coverage", "finish-focused-sample", "extension-need", "existing-work",
+            "date-rotation", "required-before-rotation",
             "unapproved-mutation", "aliases-and-boundaries", "ambiguous-source",
             "validator-failed", "validator-unavailable", "wrong-validator-root",
         }

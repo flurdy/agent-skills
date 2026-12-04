@@ -6,7 +6,7 @@ disable-model-invocation: true
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.2.0"
+version: "0.3.0"
 author: "flurdy"
 ---
 
@@ -73,9 +73,20 @@ never an automatic fix/retry loop. If unavailable, continue content review with 
 
 After catalog screening, use **roughly 120,000 characters** of substantive source evidence
 as a sizing guide, not a quota or hard ceiling: bodies, references, helpers, tests and
-caller excerpts. Select a few related or uncertain workflows, favouring size outliers and
-workflows not reviewed in recent runs; do not try to review the
-whole collection every time or read more just to fill the allowance. Exact character
+caller excerpts. Select explicit in-scope targets and relevant clusters flagged during
+screening first, including their callers or exceptions where needed. Look closely at
+size outliers within the sample; do not rank the catalog by size.
+
+If the sample still needs an optional workflow, use the review date to break ties.
+List in-scope canonical candidates once in catalog order (first occurrence); use
+alphabetical order by source-relative path if catalog order is unavailable. For a
+nonempty list of N candidates, start at zero-based index `day-of-year % N` (Jan 1 = 1).
+Walk forward, wrapping once if needed; skip already selected skills and candidates
+outside the review focus. Report the date and first optional skill selected in Coverage.
+Same-day repeats are fine; do not read or write sampling history.
+
+Stop when the focused sample is sufficient; do not try to review the whole collection
+every time or read more just to fill the allowance. Exact character
 counts and per-read accounting are unnecessary. Finish a relevant body, exception or
 caller rather than stopping mid-investigation to meet the estimate. Metadata-only
 screening and mechanical results are separate; disclose truncation or gaps there too.
@@ -123,7 +134,7 @@ validator PASS.
 
 ```markdown
 **Scope:** {source; raw entries / unique skills / aliases / exclusions}
-**Coverage:** {catalog screened; full bodies; partial bodies; unread bodies/references}
+**Coverage:** {catalog screened; rotation date and start skill if used; full bodies; partial bodies; unread bodies/references}
 **Mechanical:** {scope-matched result or unavailable; separate from judgment}
 | Priority | Candidate | Evidence and benefit/problem | Confidence | Smallest action |
 |---|---|---|---|---|

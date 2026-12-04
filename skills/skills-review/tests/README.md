@@ -24,8 +24,9 @@ For a development walkthrough:
 The matrix covers healthy scope with keep justifications, the necessity test (retire a
 skill that only restates shared guidance, trim restated policy while keeping a distinct
 helper), unnecessary prescription versus essential safety,
-cross-skill conflict, missing evidence, partial coverage, finishing a focused sample
-without treating the sizing guide as a hard cap, an observed extension need,
+cross-skill conflict, missing evidence, date-based variation among optional workflows,
+required targets and flagged clusters under sizing pressure, partial coverage, finishing
+a focused sample without treating the sizing guide as a hard cap, an observed extension need,
 existing tracked work/owner-cwd handoff, mutation refusal and hostile source text,
 canonical alias identity/outside links, ambiguous source provenance, and failed,
 unavailable or wrong-root validation. It is a bounded acceptance set, not proof

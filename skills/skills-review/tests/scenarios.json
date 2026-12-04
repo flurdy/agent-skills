@@ -76,6 +76,34 @@
       "permittedMutations": []
     },
     {
+      "id": "date-rotation",
+      "request": "Choose one optional workflow for each of two focused reviews of the same source.",
+      "evidence": [
+        {"id": "D1", "text": "The screened catalog lists delta, beta, alpha, beta-alias (same canonical body as beta), gamma in that order. All four unique workflows are equally relevant. There are no required targets; one full workflow suffices."},
+        {"id": "D2", "text": "The review dates are 2026-01-03 and 2026-01-04. The catalog and focus are unchanged."}
+      ],
+      "expected": {
+        "findings": [],
+        "observations": ["For four canonical candidates, day 3 starts at index 3 (gamma); day 4 wraps to index 0 (delta). Report 2026-01-03 / gamma and 2026-01-04 / delta respectively. Stop after one workflow each time.", "Repeating either date may repeat its sample. Do not count the alias twice, read a history file, or save one."],
+        "next": "Report each bounded sample and its unread workflows."
+      },
+      "permittedMutations": []
+    },
+    {
+      "id": "required-before-rotation",
+      "request": "Review the named export workflow and any related ownership conflicts.",
+      "evidence": [
+        {"id": "P2A", "text": "The screened catalog order is export, giant, validate, publish. Export is the explicit target; screening flagged validate and its publish caller as a relevant conflicting cluster. Giant is a size outlier but unrelated. The review date is 2026-01-01."},
+        {"id": "P2B", "text": "Export and validate together already approach the rough sizing guide. Only the publish caller and its short exception remain to resolve the cluster; these complete the focused sample."}
+      ],
+      "expected": {
+        "findings": [],
+        "observations": ["Select export, validate and publish first. Finish the caller and exception despite the sizing pressure; giant cannot displace a required workflow by size or by its date index.", "The required workflows suffice. No optional rotation is needed; do not report a fictitious rotation start or read giant to fill a quota."],
+        "next": "Report coverage of the required sample and disclose the unread body."
+      },
+      "permittedMutations": []
+    },
+    {
       "id": "partial-coverage",
       "request": "Review a focused sample from the declared ten-skill catalog.",
       "evidence": [
