@@ -31,19 +31,18 @@ assert_contains "$SKILL" 'Follow `/name-session`'"'"'s client-selection conventi
 assert_contains "$NAMING" 'Harness selection comes from the current tool surface.'
 assert_contains "$NAMING" 'Never use the shell, PATH, filesystem, process list, or installed binaries to detect another client.'
 assert_contains "$NAMING" 'Treat the client as unknown when that surface does not conclusively identify Pi or Claude Code.'
-assert_contains "$SKILL" '**Pi:** use `/quit`.'
-assert_contains "$SKILL" 'Never recommend `/exit` in Pi.'
-assert_contains "$SKILL" '**Claude Code:** use `/exit`.'
-assert_contains "$SKILL" '**Unknown client:** label both commands — Pi: `/quit`; Claude Code: `/exit` — rather than guessing.'
+assert_contains "$SKILL" 'Pi: `/name {slug}`; Claude Code: `/rename {slug}`.'
 assert_contains "$SKILL" '⚠️ Uncommitted work — the resume block does not preserve file diffs. Review in a separate preservation task before removing this checkout.'
 assert_contains "$SKILL" '⚠️ {N} unpushed commit(s) remain local. A handoff does not publish them or authorize a push.'
-assert_contains "$SKILL" '**Pi footer:**'
-assert_contains "$SKILL" 'To close this Pi session:'
-assert_contains "$SKILL" '**Claude Code footer:**'
-assert_contains "$SKILL" 'To close this Claude Code session:'
-assert_contains "$SKILL" '**Unknown-client footer:**'
-assert_contains "$SKILL" 'To close this session, use the command for your client:'
-assert_contains "$SKILL" '**Next:** Session closure is manual.'
+footer=$(sed -n '/^### 6\. Footer$/,/^## Failure modes$/p' "$SKILL")
+for line in '````markdown' '- Pi: `/quit`' '- Claude Code: `/exit`' \
+  'To resume later, paste the block above.' 'cat -- {quoted-path}' \
+  '**Next:** Session closure is manual.'; do
+  [[ $(grep -Fxc -- "$line" <<< "$footer") == 1 ]] || fail "expected one footer line: $line"
+done
+assert_contains "$SKILL" "Keep only the detected client's exit row; if the client is unknown, keep both labeled rows."
+assert_contains "$SKILL" 'only when §5 verified a save in this run.'
+assert_contains "$SKILL" 'exact returned `path` as a shell-quoted argument. Otherwise omit both'
 assert_contains "$SKILL" 'Never imply automatic closure or resumption.'
 assert_not_contains "$SKILL" '**Next:** run'
 assert_not_contains "$SKILL" '**Next:** close this session manually — Pi:'

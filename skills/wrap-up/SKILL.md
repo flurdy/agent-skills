@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/wrap-up/scripts/header.sh:*), Bash(~/.agen
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.20.0"
+version: "0.20.1"
 author: "flurdy"
 ---
 
@@ -34,13 +34,8 @@ Produce a tidy end-of-day snapshot so the next session can resume from a paste, 
 Follow `/name-session`'s client-selection convention. Read [name-session](../name-session/SKILL.md)
 for detection only; do not invoke its scope lookup during wrap-up.
 
-- **Pi:** use `/quit`. Never recommend `/exit` in Pi.
-- **Claude Code:** use `/exit`.
-- **Unknown client:** label both commands — Pi: `/quit`; Claude Code: `/exit` — rather than guessing.
-
-The skill cannot execute either client's built-in exit command. After the summary renders, the user exits manually.
-
-It also **cannot rename the session** for you. Only you typing the command triggers a rename. Step 4 prints `/name {slug}` for Pi or `/rename {slug}` for Claude Code, but the handoff file remains the durable artifact you grep for tomorrow.
+Use the detected client for the optional rename (§4) and manual exit (§6).
+The user enters these commands; printing them does not rename or close the session.
 
 ## Instructions
 
@@ -360,21 +355,9 @@ when relevant. Wrap-up does not change tracker status, close work, or claim a ta
 
 A self-contained paste that, dropped into a fresh session tomorrow, lets the next instance pick up without re-discovering context. Fenced as markdown so it copies cleanly.
 
-**Before rendering the block, surface the topic slug and a paste-ready rename** so the user sees what this session is being filed under and can name the session to match before exiting:
-
-```markdown
-**Topic slug:** `{slug}` — used as the Resume title and the handoff filename.
-
-**Rename this session to match:**
-
-```
-/name {slug}
-```
-
-(Paste it into Pi's command input and press Enter. In Claude Code, use `/rename {slug}` instead. Optional; skip if the session is already named for this slug.)
-```
-
-This is the explicit "what should we call this session" cue — without it, the slug is buried inside the fenced block and easy to miss.
+Before the resume block, print **Topic slug:** `{slug}` (the resume title and filename slug).
+Offer the matching paste-ready rename command: Pi: `/name {slug}`; Claude Code: `/rename {slug}`.
+If the client is unknown, show both with their labels. Renaming is optional.
 
 #### Reconcile the branch when parked on the trunk
 
@@ -556,63 +539,25 @@ Wrap-up does not touch `~/.agents/handoffs/archive/`.
 
 ### 6. Footer
 
-Select exactly one footer using the client selection from **Important — client-specific commands**.
-
-**Pi footer:**
-
-````markdown
----
-To close this Pi session:
-```text
-/quit
-```
-
-To resume later, paste the block above or read the verified saved handoff:
-```sh
-cat ~/.agents/handoffs/{file}.md
-```
-
-**Next:** Session closure is manual.
-````
-
-**Claude Code footer:**
+Keep only the detected client's exit row; if the client is unknown, keep both labeled rows.
+Include the saved-handoff sentence and `cat` command only when §5 verified a save in this run.
+Substitute the exact returned `path` as a shell-quoted argument. Otherwise omit both: the
+visible resume block is the recovery path. Never imply automatic closure or resumption.
 
 ````markdown
 ---
-To close this Claude Code session:
-```text
-/exit
-```
-
-To resume later, paste the block above or read the verified saved handoff:
-```sh
-cat ~/.agents/handoffs/{file}.md
-```
-
-**Next:** Session closure is manual.
-````
-
-**Unknown-client footer:**
-
-````markdown
----
-To close this session, use the command for your client:
+To close this session:
 - Pi: `/quit`
 - Claude Code: `/exit`
 
-To resume later, paste the block above or read the verified saved handoff:
+To resume later, paste the block above.
+You can also read the verified saved handoff:
 ```sh
-cat ~/.agents/handoffs/{file}.md
+cat -- {quoted-path}
 ```
 
 **Next:** Session closure is manual.
 ````
-
-Keep commands and user instructions separate from the general `Next` summary. The examples
-above use inner code blocks; use a longer outer fence if quoting a complete footer.
-Include the `cat` block and the verified-saved-handoff wording only for the exact path returned
-by a valid `status: "saved"` response in this wrap-up run. Otherwise drop both and keep just
-“To resume later, paste the block above.” Never imply automatic closure or resumption.
 
 ## Failure modes
 
