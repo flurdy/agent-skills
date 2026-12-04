@@ -168,8 +168,14 @@ is a **current row** when this field is non-empty; an older `list.sh` without it
 ### Repo identity (`repo-key`, `exists`)
 
 - Resolution order per handoff: (1) the **`Repo root:`** line (wrap-up v0.2.0+), then (2) walking up the `Where to pick up:` cwd to find a parent repo.
-- Identity prefers `remote.origin.url` so independent clones of the same upstream collapse to one row; falls back to realpath of git-common-dir for local-only repos.
-- `.claude`-symlink unification: if a repo root's `.claude` is a symlink whose target lives inside another git repo, that other repo's identity wins (one hop, no cycles).
+- Linked worktrees share one identity. Identity prefers `remote.origin.url` so independent clones
+  of the same upstream collapse to one row; local-only repos use the realpath of git-common-dir.
+- `.claude` symlink aliases resolve at most one hop, so reciprocal links cannot cycle:
+  - **Non-bare:** If A's `.claude` points to a subdirectory of repo B (such as `B/.claude`), use B's
+    identity and display name.
+  - **Bare:** If A's `.claude` points to the root of scratch repo B, A keeps its own identity and
+    display name. When resolving B, scan one level of siblings for A's link back to B; both then
+    group under A.
 - Pruned worktrees still resolve — the walk-up climbs out of the deleted directory to a still-existing parent.
 - **Directory fallback:** when no repo is found above the recorded cwd but the directory still exists, the handoff keys to `dir:{realpath}` (display = basename). This is what makes handoffs written from a non-git workspace root pickable when `/handoffs` runs from that same directory. Exact match only — no walk-up, so a pruned non-repo path never keys to a surviving parent.
 - `repo-key` is `UNRESOLVED` only when the `Repo root:` field, the cwd walk-up, and the directory fallback all fail (path invalid or gone).
