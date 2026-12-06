@@ -201,7 +201,7 @@ assert_not_contains 'git commit'
 assert_not_contains 'resolveReviewThread'
 assert_not_contains 'command -v pi'
 assert_not_contains 'sole post-tool text'
-head -n 12 "$SKILL" | grep -Fq -- 'Bash(gh api' \
+head -n 12 "$SKILL" | grep -F >/dev/null -- 'Bash(gh api' \
     && fail 'watch-pr-feedback must not allow direct gh api access'
 assert_not_contains 'Bash(git'
 assert_not_contains 'for d in'

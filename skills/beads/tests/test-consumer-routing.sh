@@ -28,22 +28,22 @@ assert_contains() {
 # call in code qualified with -C, and the four resolver outcomes handled.
 for skill in complete-task create-pr; do
     file="$ROOT_DIR/skills/$skill/SKILL.md"
-    frontmatter "$file" | grep -Fq -- "Bash($RESOLVER:*)" || fail "$skill: resolver not in allowed-tools"
+    frontmatter "$file" | grep -F >/dev/null -- "Bash($RESOLVER:*)" || fail "$skill: resolver not in allowed-tools"
     assert_contains "$file" "$RESOLVER resolve <bead-id>"
     for outcome in '`resolved`' '`ambiguous`' '`unavailable`' '`not-found`'; do
         assert_contains "$file" "$outcome"
     done
-    if code_lines "$file" | grep -Eq '^\s*bd (close|update|create|dep|defer) '; then
+    if code_lines "$file" | grep -E >/dev/null '^\s*bd (close|update|create|dep|defer) '; then
         fail "$skill: unqualified mutating bd call in code; use bd -C <directory>"
     fi
-    code_lines "$file" | grep -Eq '^\s*bd -C <directory> close ' || fail "$skill: close must use bd -C <directory>"
+    code_lines "$file" | grep -E >/dev/null '^\s*bd -C <directory> close ' || fail "$skill: close must use bd -C <directory>"
 done
 
 # New follow-ups share the original's proven store; no unqualified deferred writes.
 complete="$ROOT_DIR/skills/complete-task/SKILL.md"
 for command in create defer; do
-    frontmatter "$complete" | grep -Fq -- "Bash(bd -C * $command:*)" || fail "complete-task: missing scoped $command grant"
-    code_lines "$complete" | grep -Eq "^\s*bd -C <directory> $command " || fail "complete-task: missing scoped $command call"
+    frontmatter "$complete" | grep -F >/dev/null -- "Bash(bd -C * $command:*)" || fail "complete-task: missing scoped $command grant"
+    code_lines "$complete" | grep -E >/dev/null "^\s*bd -C <directory> $command " || fail "complete-task: missing scoped $command call"
 done
 
 # Skills that create new work: store listing used and every create/dep in code qualified.
@@ -58,7 +58,7 @@ for skill in triage plan-to-backlog; do
     done
     assert_contains "$file" "$RESOLVER stores"
     assert_contains "$file" 'usable: false'
-    if code_lines "$file" | grep -Eq '^\s*bd (close|update|create|dep|list|search) '; then
+    if code_lines "$file" | grep -E >/dev/null '^\s*bd (close|update|create|dep|list|search) '; then
         fail "$skill: unqualified bd call in code; use bd -C <directory>"
     fi
 done
@@ -68,7 +68,7 @@ assert_contains "$ROOT_DIR/skills/plan-to-backlog/SKILL.md" "$RESOLVER resolve <
 # Read-only consumers handed a bead ID: resolver allowed and used, reads qualified.
 for skill in delegate-work diagnose-bug; do
     file="$ROOT_DIR/skills/$skill/SKILL.md"
-    frontmatter "$file" | grep -Fq -- "Bash($RESOLVER:*)" || fail "$skill: resolver not in allowed-tools"
+    frontmatter "$file" | grep -F >/dev/null -- "Bash($RESOLVER:*)" || fail "$skill: resolver not in allowed-tools"
     assert_contains "$file" "$RESOLVER resolve <id>"
     assert_contains "$file" 'bd -C <directory> show <id>'
     assert_contains "$file" 'never infer the store from the ID or the cwd'
@@ -76,10 +76,10 @@ done
 
 # Portfolio reader: every store enumerated, every read qualified, unusable stores surfaced.
 file="$ROOT_DIR/skills/tracking-sweep/SKILL.md"
-frontmatter "$file" | grep -Fq -- "Bash($RESOLVER:*)" || fail "tracking-sweep: resolver not in allowed-tools"
+frontmatter "$file" | grep -F >/dev/null -- "Bash($RESOLVER:*)" || fail "tracking-sweep: resolver not in allowed-tools"
 assert_contains "$file" "$RESOLVER stores"
 assert_contains "$file" 'usable: false'
-if code_lines "$file" | grep -Eq '^\s*bd (list|show|memories|ready|stale|orphans)\b'; then
+if code_lines "$file" | grep -E >/dev/null '^\s*bd (list|show|memories|ready|stale|orphans)\b'; then
     fail "tracking-sweep: unqualified bd read in code; use bd -C <directory>"
 fi
 

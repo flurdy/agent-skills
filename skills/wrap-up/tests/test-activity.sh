@@ -44,13 +44,13 @@ section_body() {
 assert_section_contains() {
   local section=$1
   local text=$2
-  section_body "$section" | grep -Fq -- "$text" || fail "expected '$text' in ${section}"
+  section_body "$section" | grep -F >/dev/null -- "$text" || fail "expected '$text' in ${section}"
 }
 
 assert_section_not_contains() {
   local section=$1
   local text=$2
-  if section_body "$section" | grep -Fq -- "$text"; then
+  if section_body "$section" | grep -F >/dev/null -- "$text"; then
     fail "did not expect '$text' in ${section}"
   fi
 }

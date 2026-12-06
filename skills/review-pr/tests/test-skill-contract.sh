@@ -81,7 +81,7 @@ manual_headings=$(awk '
     || fail 'manual output must end with Verdict, Draft Comments, then Recommendation'
 
 # The recommendation is manual-only: automation JSON keeps its fields.
-if awk '/^### Automation output$/ { automation = 1 } automation' "$SKILL" | grep -Fqi '"recommendation"'; then
+if awk '/^### Automation output$/ { automation = 1 } automation' "$SKILL" | grep -Fi >/dev/null '"recommendation"'; then
     fail 'automation output must not gain a recommendation field'
 fi
 

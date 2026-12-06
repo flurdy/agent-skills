@@ -99,7 +99,7 @@ expected=(api repos/acme/widgets/pulls/42/comments/101/replies -f 'body=Fixed.')
 PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/gh-pr-resolve-thread.sh" THREAD_1
 mapfile -t args <"$GH_ARGS_LOG"
 [[ "${args[0]}" == api && "${args[1]}" == graphql ]] || fail 'resolution helper did not use GraphQL'
-printf '%s\n' "${args[@]}" | grep -Fq 'threadId=THREAD_1' || fail 'resolution helper lost thread ID'
+printf '%s\n' "${args[@]}" | grep -F >/dev/null 'threadId=THREAD_1' || fail 'resolution helper lost thread ID'
 
 if PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/gh-pr-conversation-comment.sh" acme widgets 42 >/dev/null 2>&1; then
     fail 'conversation helper accepted missing body'

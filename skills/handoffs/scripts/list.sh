@@ -1078,7 +1078,7 @@ classify_row() {
     local state="unknown" ps="unknown" pnum="" purl="" pcompleted="" completed=""
     local archclass="" beadsdone="" beadsprogress="" needsreview="" needsagereview="" inactive=""
     local bead_src counts bclosed=0 btotal=0 bcompleted="" beadsunknown="" recordedpr=""
-    printf '%s' "${R_PRS[$i]}" | grep -qE '#[0-9]+' && recordedpr="Y"
+    printf '%s' "${R_PRS[$i]}" | grep -E >/dev/null '#[0-9]+' && recordedpr="Y"
 
     if [ "$CHECK_BRANCHES" -eq 1 ]; then
         state=$(branch_state "${R_BRANCH[$i]}")

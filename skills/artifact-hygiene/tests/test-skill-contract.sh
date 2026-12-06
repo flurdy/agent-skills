@@ -50,7 +50,7 @@ for required in \
 done
 
 for forbidden in 'mcp__jira' 'mcp__github' 'WebFetch' 'WebSearch'; do
-  if grep -F -- 'allowed-tools:' "$skill_file" | grep -Fq "$forbidden"; then
+  if grep -F -- 'allowed-tools:' "$skill_file" | grep -F >/dev/null "$forbidden"; then
     echo "SKILL.md permits forbidden remote tool: $forbidden" >&2
     exit 1
   fi

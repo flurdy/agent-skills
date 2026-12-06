@@ -110,7 +110,7 @@ cmd_sync() {
     # -x for whole-line equality and -- so a card_id starting with a dash is not
     # read as an option; a substring match would treat a malformed short external
     # ref as equal to any ID containing it.
-    if printf '%s\n' "$done_card_ids" | grep -qxF -- "$card_id"; then
+    if printf '%s\n' "$done_card_ids" | grep -xF >/dev/null -- "$card_id"; then
       skipped=$((skipped + 1))
       continue
     fi

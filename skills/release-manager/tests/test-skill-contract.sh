@@ -29,10 +29,10 @@ fi
 maintenance="$SKILL_DIR/../release-maintenance/SKILL.md"
 for file in "$skill" "$maintenance"; do
     allowed=$(grep -m1 '^allowed-tools:' "$file")
-    if printf '%s' "$allowed" | grep -Eq '"Write,|,Write,|,Write"'; then
+    if printf '%s' "$allowed" | grep -E >/dev/null '"Write,|,Write,|,Write"'; then
         fail "$(basename "$(dirname "$file")") must write release state only through release-state"
     fi
-    printf '%s' "$allowed" | grep -Fq 'Bash(~/.agents/skills/release-manager/scripts/release-state:*)' \
+    printf '%s' "$allowed" | grep -F >/dev/null 'Bash(~/.agents/skills/release-manager/scripts/release-state:*)' \
         || fail "$(basename "$(dirname "$file")") must allow the release-state helper"
 done
 for required in 'release-state update --owner manager' 'publishing' 'conflict' 'begin-publication' 'finish-publication' 'publish_commit' 'token' 'ask for `/implement`' 'make git-push'; do

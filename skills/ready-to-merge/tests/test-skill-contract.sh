@@ -15,7 +15,7 @@ grant='Bash(~/.agents/skills/ready-to-merge/scripts/git-unpushed.sh:*)'
 for script in gh-branch-view.py gh-branch-delete.py merge-timing.py; do
   [[ -x "$skill_dir/scripts/$script" ]] || { echo "$script must be executable" >&2; exit 1; }
   grant="Bash(~/.agents/skills/ready-to-merge/scripts/$script:*)"
-  grep -F -- 'allowed-tools:' "$skill_file" | grep -Fq -- "$grant" || {
+  grep -F -- 'allowed-tools:' "$skill_file" | grep -F >/dev/null -- "$grant" || {
     echo "missing narrow grant for $script" >&2
     exit 1
   }
