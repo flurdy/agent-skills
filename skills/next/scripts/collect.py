@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -12,6 +11,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dolt_recovery  # noqa: E402
 
 COMMAND_TIMEOUT_SECONDS = 5
 BEADS_READ_TIMEOUT_ENV = "NEXT_BEADS_READ_TIMEOUT_SECONDS"
@@ -312,10 +314,14 @@ def store_error(source: Source) -> str | None:
 def unavailable_store(source: Source, reason: str) -> dict[str, Any]:
     hint = None
     if DOLT_UNREACHABLE.search(reason):
-        command = f"bd -C {shlex.quote(str(source.directory))} dolt start"
-        hint = (f"Dolt server unreachable. `/next recover {source.name}` checks eligibility "
-                f"and asks for confirmation before one local start. "
-                f"Manual command (not executed): `{command}`. Listing remains read-only.")
+        check = dolt_recovery.assess(source.directory)
+        if check["eligible"]:
+            command = dolt_recovery.start_command(check["directory"])
+            hint = (f"Dolt server stopped. `/next recover {source.name}` asks for confirmation "
+                    f"before one local start: `{command}` (not executed). Listing remains read-only.")
+        else:
+            hint = (f"Dolt server unreachable; not eligible for `/next recover`: "
+                    f"{check['reasons'][0]}. Listing remains read-only.")
     return {"repository": source.name, "reason": reason, "hint": hint}
 
 

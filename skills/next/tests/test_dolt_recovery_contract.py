@@ -29,15 +29,18 @@ class DoltRecoveryContractTest(unittest.TestCase):
             self.assertIn(phrase, self.recovery)
 
     def test_effective_policy_checks_cannot_be_replaced_by_a_connection_error(self):
+        self.assertIn("next-select recover-check <repository>", self.skill)
         for phrase in (
+            "next-select recover-check <repository>", "Act only on its status",
+            "never substitute your own inspection", "equal to bd's port record",
             "both** `Dolt server unreachable`", "`connection refused`",
             "numeric loopback", "metadata.json", "dolt_mode: server",
             "repo-local `.beads/dolt`", "`.beads/redirect`",
             "No shared-server, proxied-server, team-server",
             "explicitly pinned host, port, socket", "BEADS_DOLT_AUTO_START",
-            "BEADS_DIR", "BEADS_DB", "BD_DB", "BEADS_PROXIED_SERVER_*",
+            "BEADS_DIR", "BEADS_DB", "BD_DB", "BEADS_PROXIED_SERVER_*", "never prints credentials",
             "`.beads/.env`", "config.local.yaml", "global/user configuration",
-            "never print credentials", "partial YAML parser",
+            "partial YAML parser",
             "Never override a disable setting",
         ):
             self.assertIn(phrase, self.recovery)
@@ -46,7 +49,8 @@ class DoltRecoveryContractTest(unittest.TestCase):
         for phrase in (
             "may clean up", "initialise missing storage or identity",
             "reclaim a port", "no no-kill/no-init switch",
-            "bd -C <directory> --sandbox dolt start",
+            "cd <directory> && bd --sandbox dolt start", "store's own repository",
+            "rerun `recover-check`",
             "Obtain fresh explicit approval", "invalidates confirmation",
             "Session guards remain", "standalone visible tool call",
             "60-second timeout", "No remote sync",

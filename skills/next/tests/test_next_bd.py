@@ -617,14 +617,15 @@ class NextBdTest(WorkspaceFixture):
                 "healthy": {},
             },
         )
+        self.make_stopped_server(self.base / "sources" / "down")
         packet = json.loads(self.run_next(workspace, "--safe-json").stdout)
         stores = {entry["repository"]: entry for entry in packet["unavailable_stores"]}
         self.assertEqual(set(stores), {"down", "broken"})
         self.assertIn("dolt start", stores["down"]["hint"])
-        self.assertIn("bd -C ", stores["down"]["hint"])
+        self.assertIn("cd ", stores["down"]["hint"])
         self.assertIn("down", stores["down"]["hint"])
         self.assertIn("/next recover down", stores["down"]["hint"])
-        self.assertIn("eligibility", stores["down"]["hint"])
+        self.assertIn("Dolt server stopped", stores["down"]["hint"])
         self.assertIn("confirmation", stores["down"]["hint"])
         self.assertIsNone(stores["broken"]["hint"])
         self.assertEqual(stores["broken"]["reason"], "blocked: simulated blocked failure")
@@ -655,6 +656,7 @@ class NextBdTest(WorkspaceFixture):
         local = self.base / "down"
         self.create_store(local, ready=[issue("hidden", 2, "task", "2026-01-01T00:00:00Z")],
                           faults={"ready": "dolt-down"})
+        self.make_stopped_server(local)
         safe = self.run_next(local, "--safe").stdout
         self.assertTrue(safe.startswith("## ⚠️ Beads store unavailable (1)"), safe)
         self.assertIn("**local**", safe)

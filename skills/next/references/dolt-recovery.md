@@ -6,13 +6,16 @@ workspace). It requests an eligibility check and confirmation, **not permission 
 start a server**. A user may also explicitly accept the recovery offer after a failed
 list or resolution. Recover one named store; never batch-start workspace stores.
 
+The listing notice offers recovery only for stores the same read-only check finds
+eligible; other unreachable stores show the first refusal reason instead. A refusal
+is not a request to work around it: report it and leave the lifecycle to the owner.
+
 ## Why not auto-start on read?
 
-In bd 1.3.1, strict `--readonly` disables both server auto-start and maintenance.
-Dropping it enables more than startup. A disposable server-mode characterization
-confirmed that a stopped server fails a strict read both without a port file and
-with a stale port file; an ordinary read auto-starts, and an explicit start permits
-an unchanged strict read. This does not establish every future bd version's behavior.
+In bd 1.3.x, strict `--readonly` disables both server auto-start and maintenance.
+Dropping it enables more than startup. A stopped bd-owned server therefore stays
+down after a reboot until something starts it; ordinary bd commands may auto-start
+it, but `/next` reads never do.
 
 `bd dolt start` is not a side-effect-free start-only primitive: it may clean up
 orphan processes, initialise missing storage or identity, and reclaim a port.
@@ -20,59 +23,60 @@ The installed CLI has no no-kill/no-init switch. Therefore **never remove
 `--readonly`**, hide a start inside `collect.load_issues`, or advertise a no-kill
 promise for this command. Shared/external lifecycle ownership still rules it out.
 
-Source contracts: bd 1.3.1's
-[`effectiveRootStorePolicy`](https://github.com/steveyegge/beads/blob/v1.3.1/cmd/bd/main.go),
-[`dolt start`](https://github.com/steveyegge/beads/blob/v1.3.1/cmd/bd/dolt.go), and
-[`Start`](https://github.com/steveyegge/beads/blob/v1.3.1/internal/doltserver/doltserver.go).
-Check installed `bd --version` and `bd dolt start --help`; incompatible or unknown
-semantics stop recovery, not justify another command or stripped flags.
+Source contracts (re-checked for 1.3.4): bd's
+[`effectiveRootStorePolicy`](https://github.com/steveyegge/beads/blob/v1.3.4/cmd/bd/main.go),
+[`dolt start`](https://github.com/steveyegge/beads/blob/v1.3.4/cmd/bd/dolt.go), and
+[`Start`](https://github.com/steveyegge/beads/blob/v1.3.4/internal/doltserver/doltserver.go).
+`recover-check` refuses any `bd` outside the characterized 1.3.x series; unknown
+semantics stop recovery, never justify another command or stripped flags.
 
-## 1. Establish the exact target, read-only
-
-Run `~/.agents/skills/next/scripts/next-select stores` from the original listing cwd.
-Match the requested owner to one usable store row and canonical directory. This
-filesystem/topology check works while the database is stopped; it is not proof of
-server eligibility. Never choose by a bead prefix, a partial path or stderr prose.
-Workspace-owned members must resolve to the workspace owner, not another server.
-If topology is unavailable, ambiguous, redirected or changes, stop without starting.
+## 1. Reproduce the failure and run the eligibility check, read-only
 
 Retain the failed invocation's cwd, mode and qualified selector (if any). Require a
 fresh strict read failure containing **both** `Dolt server unreachable` and
-`connection refused` at a numeric loopback endpoint. Use the original collector or
-resolver to reproduce it, keeping `--readonly` on database reads. A successful read
-needs no recovery. Timeout, authentication, schema, corruption, malformed output and
-other failures do not qualify. An unreachable diagnostic alone never proves a local
-server should be started.
+`connection refused` at a numeric loopback endpoint, using the original collector or
+resolver with `--readonly` kept. A successful read needs no recovery. Timeout,
+authentication, schema, corruption and malformed output do not qualify.
 
-## 2. Check ownership and effective configuration
+Then, from the original listing cwd, run once:
 
-Inspect configuration read-only, never print credentials or whole unfiltered
-configuration payloads. Check the installed CLI's config-report support; an optional
-`bd -C <directory> config show --json --readonly` must be consumed privately and
-filtered to lifecycle keys. It is not sole proof: metadata, selectors, environment
-and runtime-generated port state have separate precedence. If a complete effective
-view cannot be established without connecting to the failed server, stop.
+```text
+~/.agents/skills/next/scripts/next-select recover-check <repository>
+```
 
-Require all of the following; **unknown means ineligible**:
+It resolves the store through validated topology (workspace-owned members map to the
+workspace owner) and prints JSON. Act only on its status: `eligible` (exit 0) carries
+`directory`, `port`, `bd_version` and the exact `command`; `ineligible` (exit 8) lists
+`reasons`; `not-found` (exit 4) means no such store. Never choose a store by bead
+prefix, partial path or stderr prose, and never substitute your own inspection for an
+`ineligible` verdict. The check never runs `bd dolt` or connects to a database.
 
-- A canonical Git root with its own regular, non-symlink `.beads` directory and
-  readable `metadata.json`: Dolt backend, explicit `dolt_mode: server`, existing
-  repo-local `.beads/dolt` storage. No missing storage, custom/external data directory,
-  linked store, worktree indirection or `.beads/redirect`.
-- No shared-server, proxied-server, team-server or externally managed route. No
-  explicitly pinned host, port, socket, TLS endpoint or server configuration, even
-  if it points to localhost. A generated `dolt-server.port` is bookkeeping, not a
-  pinned endpoint and not proof of ownership.
-- Auto-start is not disabled, and no operator readonly/sandbox policy forbids
-  lifecycle changes. Inspect both `BEADS_DOLT_AUTO_START` and effective
-  `dolt.auto-start`, including `BD_*` mappings; false/0/off or an unrecognised value
-  refuses the offer. Never override a disable setting to make recovery eligible.
-- No unresolved selector or route overrides: include `BEADS_DIR`, `BEADS_DB`, `BD_DB`,
-  `BEADS_DOLT_*`, `BEADS_PROXIED_SERVER_*`, `BD_*`, and `.beads/.env`. Read names and
-  relevant non-secret policy values only. Also account for project `config.yaml`,
-  `config.local.yaml`, global/user configuration and explicit Dolt server YAML.
-  Do not use a home-grown partial YAML parser or interpret absent local keys as
-  absence of global overrides. Ambiguous precedence refuses recovery.
+## 2. What eligibility proves (unknown means ineligible)
+
+The helper ([`scripts/dolt_recovery.py`](../scripts/dolt_recovery.py)) reads files,
+environment variable names and one loopback TCP connect. It never prints credentials
+or configuration values, only key names and paths. It requires all of:
+
+- A canonical Git root (no worktree indirection) with its own regular, non-symlink
+  `.beads` directory and readable `metadata.json`: Dolt backend, explicit
+  `dolt_mode: server`, existing repo-local `.beads/dolt` storage, and no
+  `dolt_server_*` or `dolt_data_dir` pin. No `.beads/redirect` or `.beads/.env`.
+- bd's own bookkeeping: a PID record and a port record. A Dolt server
+  `.beads/dolt/config.yaml` whose only active settings are scalar `log_level` or
+  `log_format`, a loopback `listener.host` and a `listener.port`
+  **equal to bd's port record** is bd's own
+  pin, not an operator endpoint: bd-created server stores carry exactly that listener.
+  Any other setting, non-loopback host or mismatched port is ineligible.
+- No shared-server, proxied-server, team-server or externally managed route, and no
+  other explicitly pinned host, port, socket or TLS endpoint, even on localhost.
+- No routing environment: `BEADS_DIR`, `BEADS_DB`, `BD_DB`, any `BEADS_DOLT_*`,
+  `BD_DOLT_*` or `BEADS_PROXIED_SERVER_*` (only `BEADS_DOLT_READY_TIMEOUT` is
+  neutral). `BEADS_DOLT_AUTO_START` is accepted only when explicitly true; a
+  disable or unrecognised value refuses. Never override a disable setting.
+- bd configuration is not interpreted with a partial YAML parser: any active `dolt`
+  mention in project `config.yaml`, `config.local.yaml`, or global/user configuration
+  (`$XDG_CONFIG_HOME/bd`, `~/.config/bd`, legacy `~/.beads`) refuses recovery.
+- The recorded PID is not a live Dolt process and the port refuses connections.
 
 Do not initialise, migrate, repair, stop, restart or kill any server yourself. Do
 not follow repair commands printed by bd. These checks reduce accidental targeting;
@@ -80,29 +84,34 @@ they cannot turn bd's lifecycle routine into an atomic start-only operation.
 
 ## 3. Fresh confirmation and one visible command
 
-Immediately before confirmation, recheck the target and eligibility evidence. Show
-its canonical directory and this exact shell-quoted command (not a command chain):
+Immediately before confirmation, rerun `recover-check` and use its fresh `command`.
+Show the canonical directory and this exact command (the one `shell` value):
 
 ```text
-bd -C <directory> --sandbox dolt start
+cd <directory> && bd --sandbox dolt start
 ```
 
-Disclose: this starts a background local process and writes runtime state; bd may
-also clean up orphan processes, reclaim a port or initialise storage/identity.
-`--sandbox` disables Dolt auto-push, **not** those lifecycle effects. No remote sync,
-publication, migration or repair is requested. Starting does not claim a bead or
-acquire a source lease. Obtain fresh explicit approval for this one command.
+It runs from the store's own repository so a worktree guard attributes the effect to
+that repository; never send it through an administrative runner that refuses
+repository paths, a codemode batch or another checkout.
+
+Disclose: this starts a background local process and writes runtime state under
+`.beads/`; bd may also clean up orphan processes, reclaim a port or initialise
+storage/identity. `--sandbox` disables Dolt auto-push, **not** those lifecycle
+effects. No remote sync, publication, migration or repair is requested. Starting
+does not claim a bead or acquire a source lease. Obtain fresh explicit approval for
+this one command.
 
 Declined, abandoned or unclear confirmation means **no start and no retry**.
-A changed target/configuration invalidates confirmation. Session guards remain
-binding: if blocked, stop; never use another tool, subprocess wrapper, disabled
-protection or alternate checkout to bypass it.
+A changed target, verdict or configuration invalidates confirmation.
+Session guards remain binding: if blocked, stop; never use another tool, subprocess wrapper,
+disabled protection or alternate checkout to bypass it.
 
 Execute the exact approved command as a standalone visible tool call, at most once
 for this store in this recovery invocation, with a 60-second timeout. Do not hide it
-in the collector, codemode batch, `&&` chain or test command. Report a nonzero exit,
-timeout or unknown outcome and stop: **never retry a failed start** or claim it did
-nothing (a background child may already exist). Do not stop it as automatic cleanup.
+in the collector, codemode batch or test command. Report a nonzero exit, timeout or
+unknown outcome and stop: **never retry a failed start** or claim it did nothing
+(a background child may already exist). Do not stop it as automatic cleanup.
 
 ## 4. One strict retry, then stop
 

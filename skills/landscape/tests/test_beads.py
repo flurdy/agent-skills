@@ -75,6 +75,7 @@ class LandscapeBeadsTest(WorkspaceFixture):
                 "healthy": {"in_progress": [issue("healthy-claim", 2, "task", DATE)]},
             },
         )
+        self.make_stopped_server(self.base / "sources" / "down")
         sections = self.sections(workspace)
         self.assertEqual(sections["STATUS"], ["OK"])
         unavailable = dict(line.split("|", 1) for line in sections["UNAVAILABLE"])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -30,6 +31,10 @@ if log:
             'directory': str(directory.resolve()),
             'arguments': arguments,
         }) + '\\n')
+
+if arguments[:1] == ['version']:
+    print(json.dumps({'version': os.environ.get('FAKE_BD_VERSION', '1.3.4')}))
+    raise SystemExit(0)
 
 payload = json.loads((directory / '.beads' / 'fixture.json').read_text())
 command = arguments[0]
@@ -178,7 +183,11 @@ class WorkspaceFixture(unittest.TestCase):
         fake_bd.write_text(FAKE_BD, encoding="utf-8")
         fake_bd.chmod(0o755)
 
-        self.environment = os.environ.copy()
+        self.environment = {
+            name: value for name, value in os.environ.items()
+            if name not in ("XDG_CONFIG_HOME", "BEADS_DIR", "BEADS_DB", "BD_DB")
+            and not name.startswith(("BEADS_DOLT_", "BD_DOLT_", "BEADS_PROXIED_"))
+        }
         self.environment["PATH"] = f"{fake_bin}:{self.environment['PATH']}"
         self.environment["BD_CALL_LOG"] = str(self.call_log)
         self.home = self.base / "home"
@@ -235,6 +244,23 @@ class WorkspaceFixture(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+
+    def make_stopped_server(self, directory: Path) -> int:
+        """Give a fixture store the bookkeeping bd leaves behind for a stopped local server."""
+        beads = directory / ".beads"
+        (beads / "metadata.json").write_text(json.dumps(
+            {"backend": "dolt", "database": "dolt", "dolt_mode": "server"}), encoding="utf-8")
+        (beads / "dolt" / ".dolt").mkdir(parents=True)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        (beads / "dolt" / "config.yaml").write_text(
+            f"# log_level: info\nlistener:\n  host: 127.0.0.1\n  port: {port}\n", encoding="utf-8")
+        (beads / "dolt-server.port").write_text(str(port), encoding="utf-8")
+        finished = subprocess.Popen(["true"])
+        finished.wait()
+        (beads / "dolt-server.pid").write_text(str(finished.pid), encoding="utf-8")
+        return port
 
     def create_workspace(
         self,

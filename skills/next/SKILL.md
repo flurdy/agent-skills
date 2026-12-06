@@ -3,11 +3,11 @@ name: next
 description: >
   Rank ready beads across validated workspace stores or one local store.
   List read-only, or claim one selected bead, show its details, and continue into its work.
-allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(bd -C * --sandbox dolt start),Bash(~/.agents/skills/next/scripts/next-bd:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(~/.agents/skills/handoffs/scripts/list.sh:*),AskUserQuestion,mcp__jira__jira_get,next_safe"
+allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * && bd --sandbox dolt start),Bash(~/.agents/skills/next/scripts/next-bd:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(~/.agents/skills/handoffs/scripts/list.sh:*),AskUserQuestion,mcp__jira__jira_get,next_safe"
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.30.1"
+version: "1.31.0"
 author: "flurdy"
 ---
 
@@ -51,17 +51,19 @@ each workflow's boundaries and all required approvals. Never select a second bea
 ## Attended recovery of a stopped Dolt server
 
 An unavailable-store notice offers `/next recover <repository>` (or `local` in a
-single store). Read [the recovery procedure](references/dolt-recovery.md) before
+single store) only when the store's stopped server passes the read-only eligibility
+check; otherwise it names the first refusal reason. Read [the recovery procedure](references/dolt-recovery.md) before
 acting. This is a separate attended workflow, not a collector flag: listing,
 resolution and lease rechecks never start servers. Do not automatically enter it
 from a scheduled/unattended tick or merely because a read failed.
 
-Check canonical ownership and effective configuration first. Shared, proxied,
-external, auto-start-disabled and ambiguous stores are ineligible. A fresh exact
-command confirmation must disclose that `bd dolt start` may clean up orphan
-processes or initialise storage; it is not a start-only primitive. Attempt one
-visible `bd -C <directory> --sandbox dolt start`, then retry the original strict
-read once only on success. Preserve guards, diagnostics and safe recheck rules;
+Run `next-select recover-check <repository>` and act only on `eligible`.
+Shared, proxied, external, auto-start-disabled and ambiguous stores are ineligible; a
+loopback listener equal to bd's own port record is bd bookkeeping, not a pin. A
+fresh exact command confirmation must disclose that `bd dolt start` may clean up
+orphan processes or initialise storage; it is not a start-only primitive. Attempt
+one visible `cd <directory> && bd --sandbox dolt start` from the store's own
+repository, then retry the original strict read once only on success. Preserve guards, diagnostics and safe recheck rules;
 never drop `--readonly`, loop, repair, sync or claim a bead as part of recovery.
 
 ## What This Skill Does
@@ -249,8 +251,8 @@ When invoked:
    response excludes only that source and
    emits a concise `Source diagnostics` entry; healthy stores remain ranked. Every text view
    (ordinary and safe) opens with a **Beads store unavailable** notice naming each failed
-   store, plus an attended `/next recover <repository>` offer and a non-executed manual
-   `bd -C <dir> dolt start` hint when its Dolt server is unreachable, so
+   store. An unreachable Dolt server gets an attended `/next recover <repository>` offer
+   with its non-executed start command when it is eligible, or its refusal reason, so
    missing work never reads as an empty backlog. Listing never starts servers. In workspace
    and local mode alike, a source is included only when its ready, blocked, in-progress,
    and deferred reads all succeed. Never show partial state from a failed source. JSON mode
