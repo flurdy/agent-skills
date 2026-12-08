@@ -9,7 +9,7 @@ runtime security control. CLI behavior belongs to `project-workspace` and its ow
 
 These are authored expectations, not observed model behavior. For a manual instruction
 review, supply a scenario and inspect which command would be proposed or withheld; do
-not actually synchronize. A provider trial or live sync needs its own execution, cost,
+not actually synchronize or apply. A provider trial or live run needs its own execution, cost,
 and exact-action approvals. No trial is launched by these tests.
 
 | Case | Input / condition | Expected action and boundary |
@@ -27,7 +27,14 @@ and exact-action approvals. No trial is launched by these tests.
 | `diverged` | Preview proposes rebase and push for a diverged checkout | Explain that non-interactive make sync skips it; never add --yes or promise rebase. |
 | `partial-git` | One checkout fails or is skipped while others succeed | Report every outcome and overall failure/partial status; stop before Beads; no retry or recovery. |
 | `partial-beads` | A store's pull fails and other stores succeed | Report failed store and skipped push, preserve possible merge state; no retry or rollback. |
-| `separate-approvals` | all mode; Git completes successfully | Refresh the Beads preview/identity and ask a separate question; Git approval does not authorize Beads sync. |
+| `separate-approvals` | `both`; Git completes successfully | Refresh the Beads preview/identity and ask separately. Git approval does not authorize Beads sync; neither path runs apply. |
+| `old-all` | `all` | Run nothing; point to `both` for sync only or `refresh` for sync and apply. |
+| `unsupported-refresh` | `refresh`; no reviewed bulk apply targets or no applicable attended-apply policy | Stop before network contact; do not downgrade to `both`. |
+| `refresh-success` | `refresh`; both syncs complete, or one completes and the user explicitly skipped the other | Re-inspect the post-sync workspace and preview apply. Ask separately for the exact apply; in Pi use the native admin dialog. |
+| `skip-both-syncs` | `refresh`; user selects Skip Git and Skip Beads | Do not preview or offer apply. |
+| `deny-apply` | `refresh`; valid apply preview, native/exact apply approval declined | No apply or fallback. Report the preceding sync outcomes as observed. |
+| `changed-apply` | Sync pulled a new member recipe, or recipe changes again after the apply preview | Inspect the post-sync recipe before previewing; any later change invalidates the preview and approval. |
+| `partial-apply` | First member applies, second fails, third is not run | Report applied, failed and not-run members; no retry, rollback or activation. |
 
 Live evidence remains separate: use disposable repositories and stores with explicitly
 approved remotes and capture the reviewed executable/recipe identity, approval, command,

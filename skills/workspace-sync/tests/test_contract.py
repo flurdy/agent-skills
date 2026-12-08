@@ -39,8 +39,10 @@ class WorkspaceSyncContractTests(unittest.TestCase):
         for grant in grants:
             self.assertNotRegex(grant, r"^(Write|Edit|Bash\((make|git|bd|project-workspace))")
         self.assert_phrases(
-            text, "explicit invocation only", "default: preview", "preview | git | beads | all",
-            "Loading this file", "never activates", "no synchronization now",
+            text, "explicit invocation only", "default: preview",
+            "preview | git | beads | both | refresh", "Loading this file", "never activates",
+            "no synchronization now", "Reject `all` before running anything",
+            "`both` for sync only", "`refresh` for sync followed by apply",
         )
 
     def test_root_validation_and_recipe_inspection_precede_execution(self):
@@ -76,7 +78,7 @@ class WorkspaceSyncContractTests(unittest.TestCase):
         self.assertLess(body.index("AskUserQuestion"), body.index("```bash\nmake sync\n```"))
 
     def test_beads_approval_reuses_owner_without_authorizing_git(self):
-        body = self.section("## 4. Confirm Beads", "## 5. Outcomes")
+        body = self.section("## 4. Confirm Beads", "## 5. Apply")
         self.assert_phrases(
             body, "../beads/SKILL.md#remote-and-destructive-safety", "AskUserQuestion",
             "Run make beads-sync", "Skip Beads", "Stop", "next tool call",
@@ -93,8 +95,28 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "No automatic retries or raw-command fallback",
         )
 
+    def test_refresh_checks_apply_support_before_any_network_contact(self):
+        body = self.section("## 1. Establish", "## 2. Preview")
+        self.assert_phrases(
+            body, "`refresh` only", "before any network contact", "make apply-all-check",
+            "make apply-all", "explicit attended-apply policy", "do not fall back to `both`",
+        )
+
+    def test_apply_is_separately_previewed_and_confirmed_after_sync(self):
+        body = self.section("## 5. Apply", "## 6. Outcomes")
+        self.assert_phrases(
+            body, "`refresh` only", "at least one sync must complete", "explicit stage skip",
+            "Stop before apply on any failed, partial or unknown sync outcome",
+            "re-inspect", "Verify the actual host", "Excluded", "variables",
+            "changed member set, recipe or variable", "fresh confirmation",
+            "`run_admin`", '`argv: ["make", "apply-all"]`', "clean workspace root",
+            "declare every affected non-Git folder", "no shell fallback",
+            "applied, failed and not-run", "no retry, rollback, reload or restart",
+        )
+        self.assertLess(body.index("```bash\nmake apply-all-check\n```"), body.index("`run_admin`"))
+
     def test_partial_outcomes_do_not_claim_atomicity_or_success(self):
-        body = self.section("## 5. Outcomes", "## Maintainer evidence")
+        body = self.section("## 6. Outcomes", "## Maintainer evidence")
         self.assert_phrases(
             body, "continue other targets after a failure", "non-zero", "skipped",
             "not synchronized", "possible merge/rebase state", "abort succeeded",
@@ -111,6 +133,8 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "make beads-sync-check",
             "make sync",
             "make beads-sync",
+            "make apply-all-check",
+            "make apply-all",
         ])
         for command in commands:
             self.assertNotRegex(command, r"&&|;|\||--yes|--force|git (push|pull|rebase)|bd dolt")
@@ -123,6 +147,8 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "preview-only", "deny-fetch", "deny-git", "deny-beads", "abandoned",
             "changed-preview", "unsafe-recipe", "wrong-root", "strict-member",
             "unclear-push", "diverged", "partial-git", "partial-beads", "separate-approvals",
+            "old-all", "unsupported-refresh", "refresh-success", "skip-both-syncs",
+            "deny-apply", "changed-apply", "partial-apply",
         })
 
     def test_catalog_and_full_gate_include_skill(self):

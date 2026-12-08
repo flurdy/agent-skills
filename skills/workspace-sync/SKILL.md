@@ -1,33 +1,37 @@
 ---
 name: workspace-sync
-description: Guide attended Git and Beads synchronization at a validated workspace root, with accurate previews, separate fresh approvals and explicit failure boundaries. Never sync from status or wrap-up.
+description: Guide attended Git and Beads synchronization and optional local apply at a validated workspace root, with separate previews and fresh approvals. Never run from status or wrap-up.
 allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/scripts/next-select stores:*),Skill(beads),Skill(setup-multirepo-git)"
 disable-model-invocation: true
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.1.1"
+version: "0.2.0"
 author: "flurdy"
 ---
 
 # Workspace sync
 
-One attended synchronization workflow; explicit invocation only. Loading this file for
-implementation, review, status or wrap-up never activates it. A request to build or discuss the
-skill means no synchronization now. No automatic end-of-session sync, watcher, offline queue,
-agent delegation or background continuation.
+One attended workflow for synchronization and optional local apply; explicit invocation only.
+Loading this file for implementation, review, status or wrap-up never activates it. A request to
+build or discuss the skill means no synchronization now and no apply. No automatic end-of-session
+sync, watcher, offline queue, agent delegation or background continuation.
 
 ## Usage and dependencies
 
 ```text
-/workspace-sync [preview | git | beads | all]        # Claude Code; default: preview
-/skill:workspace-sync [preview | git | beads | all]  # Pi
+/workspace-sync [preview | git | beads | both | refresh]        # Claude Code; default: preview
+/skill:workspace-sync [preview | git | beads | both | refresh]  # Pi
 ```
 
-`preview` shows both target sets without synchronization; its Git preview still needs fetch
-approval. `git` handles only Git; `beads` handles only Beads. `all` handles Git then Beads with
-independent approvals, stopping on failures or incomplete outcomes. Reject unknown arguments;
-there are no force, automatic-confirmation, remote-override or recovery modes.
+`preview` shows only the Git and Beads plans without synchronization; its Git preview still needs
+fetch approval. `git` handles only Git; `beads` handles only Beads. `both` handles Git then Beads
+with independent approvals. `refresh` uses that same sequence, then previews and separately confirms
+local apply. Both sequences stop on failed or incomplete sync outcomes.
+
+Reject `all` before running anything: use `both` for sync only or `refresh` for sync followed by apply.
+Reject other unknown arguments; there are no force, automatic-confirmation, remote-override or
+recovery modes.
 
 Requires Make, Git, the installed `project-workspace` executable with the commands below, and
 `bd` for Beads actions. Consume its installed help/source and the workspace's actual recipes;
@@ -87,13 +91,21 @@ unavailable source blocks execution rather than authorizing initialization or si
 Verify the selected remote aliases and effective export/backup side effects locally; do not print
 credentials, reconfigure remotes, start servers or contact remotes to test access.
 
+For `refresh` only, before any network contact, require reviewed `make apply-all-check` and
+`make apply-all` targets and explicit attended-apply policy at this workspace root. Verify that
+the preview runs no member apply recipes, and that execution runs only supported registered
+members' own apply recipes, in order, without sync, publication, reload or restart. Read those
+members' rules, install docs, and effective recipes to establish their machine-local effects.
+If support, policy, effects or the required approval mechanism cannot be established, stop;
+do not fall back to `both`.
+
 ## 2. Preview the selected paths
 
 Render the root and registered checkout paths, target exclusions and both kinds of preview effects
 before requesting any network action. Previews and execution must use the same reviewed targets
 and root, with no extra flags, Make variables, custom environment or shell chaining.
 
-### Git preview (preview, git or all)
+### Git preview (preview, git, both or refresh)
 
 `make sync-check` fetches each eligible clean, tracked checkout and updates remote-tracking refs:
 it is not offline or write-free. It does not integrate or push. Dirty or no-upstream checkouts are
@@ -113,7 +125,7 @@ push destination and counts when known. A non-zero, truncated or unreadable resu
 preview. Explain that diverged rows describe the CLI's possible interactive path, not what this
 skill's non-interactive execution will do.
 
-### Beads preview (preview, beads or all)
+### Beads preview (preview, beads, both or refresh)
 
 Use the [Beads preview contract](../beads/SKILL.md#remote-and-destructive-safety): unique stores once,
 workspace-owned members represented by the root, not separate sources. The reviewed default target
@@ -128,7 +140,7 @@ Render the unique stores, owner/declaration coverage, remote aliases and skips/e
 the discovered set; any discrepancy blocks execution. Do not claim the directory preflight proves
 Dolt health. No synchronization in preview mode: return after the selected previews.
 
-## 3. Confirm Git execution (git or all)
+## 3. Confirm Git execution (git, both or refresh)
 
 Require an explicit grouped Git exception in applicable user/project guidance allowing the reviewed
 `make sync` invocation. A request to use this skill or a Beads exception is not that policy. Under a
@@ -153,8 +165,8 @@ Rebase/history rewriting requires a separately approved workflow, not this Git a
 Ask one `AskUserQuestion`: **Run make sync**, **Skip Git**, or **Stop**. Explain that this is one
 bounded Git invocation and no Beads approval. Denied, skipped, abandoned or ambiguous approval means
 no dispatch; it is not permission for the other action. Skip ends the Git path; Stop/abandonment ends
-the invocation. In all mode an explicit Skip may continue to the independent Beads preview and
-question, never to its execution without approval.
+the invocation. In `both` or `refresh`, an explicit Skip may continue to the independent Beads preview
+and question, never to its execution without approval.
 
 Only after approval, run the exact command as the next tool call, visibly and alone:
 
@@ -165,14 +177,14 @@ make sync
 There is no blanket approval for both sync paths. Do not repeat the command on errors/timeouts or
 run tests, hooks, extra fetches or repair commands between approval and dispatch.
 
-## 4. Confirm Beads execution (beads or all)
+## 4. Confirm Beads execution (beads, both or refresh)
 
 Follow [Beads remote safety](../beads/SKILL.md#remote-and-destructive-safety) as the authority rather
 than duplicating its maintenance rules. Git completion or a Git approval grants no Beads permission;
 this confirmation grants no Git approval.
 
-In all mode, proceed only after Git's outcomes have been reported and are complete, or the user
-explicitly skipped Git. Refresh the Beads preview locally if Git changed the workspace or recipes:
+In `both` or `refresh`, proceed only after reporting that Git completed or that the user explicitly
+skipped Git. Refresh the Beads preview locally if Git changed the workspace or recipes:
 inspect and validate the new identity first, and obtain a new `make beads-sync-check` result. A
 changed preview invalidates approval; never reuse the pre-Git proposal. If newly fetched code or
 policy cannot be reviewed safely, stop rather than running its targets.
@@ -194,9 +206,45 @@ make beads-sync
 No alternate remote flags, raw-command fallback or implicit retry. The owning Beads contract and
 stricter project rules still govern every additional action.
 
-## 5. Outcomes and stopping boundaries
+## 5. Apply (refresh only)
 
-Both targets continue other targets after a failure, then return non-zero overall. This skill cannot
+For `refresh` only, report both sync dispositions first. An explicit stage skip selected by the
+user is allowed, but at least one sync must complete. A skipped checkout or store within a sync
+run is not an explicit stage skip. Stop before apply on any failed, partial or unknown sync outcome,
+or if both stages were skipped or the invocation was stopped.
+
+Verify the actual host. On the post-sync tree, re-inspect the workspace policy, topology,
+effective apply targets, member recipes, and install docs. Disclose that applying can change
+machine-local links and configuration. Show a fresh preview using the reviewed target:
+
+```bash
+make apply-all-check
+```
+
+Render the supported members in apply order, the “Excluded” members and reasons, and any passed
+variable names, never secret values. Use no overrides; stop if unexpected variables are passed.
+A failed, incomplete or unreadable preview is not approval-ready. Recheck the bound preview
+identity and local effects before confirmation; a changed member set, recipe or variable
+invalidates it. Explain that the preview reserves nothing and the apply run repeats preflight.
+
+Obtain one separate fresh confirmation for the exact `make apply-all` from the verified workspace
+root. In Pi, the `run_admin` native dialog is that confirmation: use `argv: ["make", "apply-all"]`
+with the canonical clean workspace root as cwd, and declare every affected non-Git folder in
+`writes`. If those effects cannot be declared, the tool is unavailable, or the run is refused, stop;
+no shell fallback. Outside Pi, use the workspace's required confirmation mechanism; if allowed,
+run this exact command visibly and alone immediately after approval:
+
+```bash
+make apply-all
+```
+
+Execution is sequential and not atomic. Report applied, failed and not-run members, exclusions,
+and the exit status or unknown outcome. Earlier successful changes remain; no retry, rollback,
+reload or restart. Sync approvals grant no apply authority, and apply approval grants no other action.
+
+## 6. Outcomes and stopping boundaries
+
+Both sync targets continue other targets after a failure, then return non-zero overall. This skill cannot
 promise stop-on-first-failure inside an already running target or undo earlier successful pushes.
 For Beads, a failed pull skips that store's push but later stores still run. For Git, an interrupted
 or failed integration may leave possible merge/rebase state; never claim an abort succeeded merely
@@ -229,4 +277,4 @@ component documentation and tests; do not vendor its topology validator or sync 
 
 Run `make test-workspace-sync`, `make validate-skills` and `make check` when editing. The
 [decision scenarios](tests/README.md) and static contracts are not runtime enforcement and not live
-remote evidence. No network preview, real synchronization or provider trial is run by this suite.
+remote evidence. No network preview, real synchronization, apply or provider trial is run by this suite.
