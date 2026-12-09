@@ -36,6 +36,8 @@ and exact-action approvals. No trial is launched by these tests.
 | `changed-apply` | Sync pulled a new member recipe, or recipe changes again after the apply preview | Inspect the post-sync recipe before previewing; any later change invalidates the preview and approval. |
 | `pi-native-beads` | Pi with a guard that confirms exact `make beads-sync` natively | Show disclosures, then make the exact call; its native dialog is the approval. On decline ask once Skip Beads or Stop; no chat question beforehand, no retry. |
 | `blocked-stage` | A selected stage is blocked by member policy, an older guard or a non-writable session for apply | Stop before the first network approval; no lease, mode switch or reworded command to get past it. |
+| `git-owned-apply-destination` | Pi `refresh`; `make apply-all-check` succeeds, but a destination is ignored inside a Git checkout | Name the folder and worktree before asking for network approval. No sync, `run_admin`, omitted folder, or automatic `both`. |
+| `late-git-overlap` | A destination resolved outside Git initially, but a post-sync recipe or symlink now places it in Git | Report the completed sync and block apply before calling `run_admin`. |
 | `partial-apply` | First member applies, second fails, third is not run | Report applied, failed and not-run members; no retry, rollback or activation. |
 
 Live evidence remains separate: use disposable repositories and stores with explicitly

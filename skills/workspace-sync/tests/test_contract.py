@@ -118,12 +118,23 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "make apply-all", "explicit attended-apply policy", "do not fall back to `both`",
         )
 
+    def test_pi_refresh_checks_effective_apply_folders_before_network(self):
+        body = self.section("## 1. Establish", "## 2. Preview")
+        self.assert_phrases(
+            body, "Before asking for any network approval", "`make apply-all-check` describes the member set",
+            "every actual destination folder",
+            "canonical paths", "walk its ancestors", "Git worktree or Git administration",
+            "including ignored or untracked directories", "Name the affected folders",
+            "never drop or relocate a destination", "does not reserve anything",
+        )
+
     def test_apply_is_separately_previewed_and_confirmed_after_sync(self):
         body = self.section("## 5. Apply", "## 6. Outcomes")
         self.assert_phrases(
             body, "`refresh` only", "at least one sync must complete", "explicit stage skip",
             "Stop before apply on any failed, partial or unknown sync outcome",
             "re-inspect", "Verify the actual host", "Excluded", "variables",
+            "repeat the destination and Git overlap check", "before invoking `run_admin`",
             "changed member set, recipe or variable", "fresh confirmation",
             "`run_admin`", '`argv: ["make", "apply-all"]`', "clean workspace root",
             "declare every affected non-Git folder", "no shell fallback",
@@ -165,6 +176,7 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "unclear-push", "diverged", "partial-git", "partial-beads", "separate-approvals",
             "old-all", "unsupported-refresh", "refresh-success", "skip-both-syncs",
             "deny-apply", "changed-apply", "partial-apply", "pi-native-beads", "blocked-stage",
+            "git-owned-apply-destination", "late-git-overlap",
         })
 
     def test_catalog_and_full_gate_include_skill(self):

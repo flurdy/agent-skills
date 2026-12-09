@@ -6,7 +6,7 @@ disable-model-invocation: true
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.3.0"
+version: "0.3.1"
 author: "flurdy"
 ---
 
@@ -104,6 +104,24 @@ members' own apply recipes, in order, without sync, publication, reload or resta
 members' rules, install docs, and effective recipes to establish their machine-local effects.
 If support, policy, effects or the required approval mechanism cannot be established, stop;
 do not fall back to `both`.
+
+### Pi apply destination preflight (`refresh` only)
+
+Before asking for any network approval, verify the actual host and run the reviewed offline
+`make apply-all-check`. `make apply-all-check` describes the member set, not `run_admin` eligibility.
+Derive every actual destination folder for `writes` from the supported recipes and their effective
+local configuration. Confirm the workspace root is clean and use canonical paths for the folders.
+For each folder (or its existing parent if only the final component is missing), walk its ancestors
+without stopping at the home directory. Check for a Git worktree or Git administration, including
+`.git` entries (files, directories and symlinks) and ambiguous Git administration markers
+(`HEAD`, `objects`, `refs`). A failed `git rev-parse` alone is not proof of absence.
+
+A folder inside a repository is ineligible, including ignored or untracked directories. This is
+not the same as a repository nested inside a declared non-Git folder, which `run_admin` assesses
+separately. Name the affected folders and the enclosing repository or ambiguity, and stop if any
+folder is ineligible or cannot be verified. Never call `run_admin` as a probe; never drop or relocate a destination,
+narrow the member set, or change modes to get past the guard. `both` can be chosen in a separate
+invocation, not as a fallback. The preflight does not reserve anything or replace the native checks.
 
 ## 2. Preview the selected paths
 
@@ -236,7 +254,9 @@ Render the supported members in apply order, the “Excluded” members and reas
 variable names, never secret values. Use no overrides; stop if unexpected variables are passed.
 A failed, incomplete or unreadable preview is not approval-ready. Recheck the bound preview
 identity and local effects before confirmation; a changed member set, recipe or variable
-invalidates it. Explain that the preview reserves nothing and the apply run repeats preflight.
+invalidates it. In Pi, repeat the destination and Git overlap check from §1 against the
+post-sync recipes and configuration before invoking `run_admin`; stop if any folder is now
+ineligible or unresolved. Explain that the preview reserves nothing and the apply run repeats preflight.
 
 Obtain one separate fresh confirmation for the exact `make apply-all` from the verified workspace
 root. In Pi, the `run_admin` native dialog is that confirmation: use `argv: ["make", "apply-all"]`
