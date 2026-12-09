@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-sna
 model-tier: premium
 model: opus
 effort: xhigh
-version: "2.8.0"
+version: "2.8.1"
 author: "flurdy"
 ---
 
@@ -95,10 +95,11 @@ A manual review without a verdict still ends with the §9 **Recommendation** lin
 
 Draft or closed/merged state remains explicit in `target`; do not treat it as an open review.
 
-`limitations` lists test, spec, fixture, and snapshot files whose patch was truncated or
-unavailable. These do not make the snapshot partial; truncated or unavailable source patches still
-do. With a verified checkout, read the full file from `checkout.path` instead; otherwise judge test
-coverage from the bounded patch and say which test files were not fully read.
+A truncated or unavailable patch is a limitation, not an error, for a test, spec, fixture, snapshot,
+or fully deleted file (`status: removed` and `additions: 0`). Other incomplete source patches still
+make the snapshot partial, even if a modified file only loses lines. Report each affected path.
+Use the verified checkout to read test files that still exist at the head. For a deleted file,
+review the impact of its removal; do not claim to have read omitted base content.
 
 ## 3. Use local code only after exact checkout proof
 
@@ -256,7 +257,7 @@ If genuinely empty, emit:
 **Confluence:** {None linked | title vN read, or id unavailable (reason), per page}
 **CI:** {exact-head rollup state}
 **Local checkout:** {verified path | unavailable reason}
-**Limitations:** {None | test files not fully read, with paths}
+**Limitations:** {None | test files not fully read, incomplete deletion patches, or other limitations; include paths when applicable}
 
 ### Changes Overview
 - ...
@@ -302,8 +303,8 @@ Verdict rules:
 - **Needs discussion** for conflicting evidence or a substantive unresolved question. Informational
   concerns alone never require discussion.
 - **Safe to merge** only when the snapshot is complete, exact-head CI succeeds, Jira ACs are met
-  when linked, and unresolved comments are `None.`. Listed limitations do not block it unless an
-  unread test region is needed to support a claim.
+  when linked, and unresolved comments are `None.`. Listed limitations do not block it unless
+  the omitted evidence is needed to support a claim.
 - No definitive verdict for `partial`, `stale`, or `failed` snapshots.
 
 Recommendation rules:

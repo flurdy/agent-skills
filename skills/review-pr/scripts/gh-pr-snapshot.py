@@ -802,9 +802,9 @@ def collect_files(
             patch = patch_value
             patch_unavailable = False
         patch_truncated = len(patch) > patch_limit
-        incomplete = (
-            result["limitations"] if is_test_path(item["filename"]) else result["errors"]
-        )
+        additions = item.get("additions")
+        fully_removed = item.get("status") == "removed" and type(additions) is int and additions == 0
+        incomplete = result["limitations" if fully_removed or is_test_path(item["filename"]) else "errors"]
         if patch_unavailable:
             incomplete.append(
                 error_record(
@@ -825,7 +825,7 @@ def collect_files(
             {
                 "path": item["filename"],
                 "status": item.get("status"),
-                "additions": item.get("additions"),
+                "additions": additions,
                 "deletions": item.get("deletions"),
                 "changes": changes,
                 "patch": patch[:patch_limit],

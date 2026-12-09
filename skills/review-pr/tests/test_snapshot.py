@@ -979,6 +979,37 @@ class SnapshotContractTest(unittest.TestCase):
         )
         self.assertTrue(result["evidence"]["files"][1]["patchTruncated"])
 
+    def test_incomplete_patches_for_fully_removed_source_are_limitations(self) -> None:
+        for patch, kind in [({"patch": "-old\n" * 20}, "truncated"), ({}, "unavailable")]:
+            with self.subTest(kind=kind):
+                file = {"filename": "src/old.ts", "status": "removed", "additions": 0, **patch}
+                result = SNAPSHOT.collect_snapshot(
+                    "acme/widgets#42", runner=FakeRunner(files=[file]), cwd=Path("/workspace"),
+                    patch_limit=40,
+                )
+                self.assertEqual("complete", result["status"])
+                self.assertTrue(result["reviewReady"])
+                self.assertEqual([], result["errors"])
+                limitation, = result["limitations"]
+                self.assertEqual(("files", kind), (limitation["source"], limitation["kind"]))
+                self.assertIn(file["filename"], limitation["message"])
+
+    def test_source_exception_requires_removed_status_and_explicit_zero_additions(self) -> None:
+        for metadata in [
+            {"status": "modified", "additions": 0}, {"status": "removed", "additions": 1},
+            {"status": "removed"}, {"status": "removed", "additions": False},
+        ]:
+            with self.subTest(metadata=metadata):
+                file = {"filename": "src/widget.ts", "patch": "-old\n" * 20, **metadata}
+                result = SNAPSHOT.collect_snapshot(
+                    "acme/widgets#42", runner=FakeRunner(files=[file]), cwd=Path("/workspace"),
+                    patch_limit=40,
+                )
+                self.assertEqual("partial", result["status"])
+                self.assertFalse(result["reviewReady"])
+                self.assertEqual("truncated", result["errors"][0]["kind"])
+                self.assertEqual([], result["limitations"])
+
     def test_truncated_source_patch_stays_partial_alongside_test_limitations(self) -> None:
         files = [
             {"filename": "src/widget.ts", "status": "modified", "patch": "+" * 50},
