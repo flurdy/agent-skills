@@ -1,0 +1,83 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "status": "success",
+    "data": [
+      {
+        "author": {
+          "accountId": "account-1",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "Jane Doe",
+          "emailAddress": "jane@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "body": "<body>",
+        "created": "2026-01-01T09:00:00.000+0000",
+        "id": "10001",
+        "jsdPublic": true,
+        "updateAuthor": {
+          "accountId": "account-1",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "Jane Doe",
+          "emailAddress": "jane@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "updated": "2026-01-01T09:00:00.000+0000"
+      },
+      {
+        "author": {
+          "accountId": "account-2",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "John Roe",
+          "emailAddress": "john@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "body": "<body>",
+        "created": "2026-01-03T15:30:00.000+0000",
+        "id": "10003",
+        "jsdPublic": true,
+        "updateAuthor": {
+          "accountId": "account-2",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "John Roe",
+          "emailAddress": "john@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "updated": "2026-01-03T15:30:00.000+0000"
+      },
+      {
+        "author": {
+          "accountId": "account-1",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "Jane Doe",
+          "emailAddress": "jane@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "body": "<body>",
+        "created": "2026-01-02T12:00:00.000+0000",
+        "id": "10002",
+        "jsdPublic": true,
+        "updateAuthor": {
+          "accountId": "account-1",
+          "accountType": "<accountType>",
+          "active": true,
+          "displayName": "Jane Doe",
+          "emailAddress": "jane@example.invalid",
+          "timeZone": "<timeZone>"
+        },
+        "updated": "2026-01-02T12:00:00.000+0000"
+      }
+    ],
+    "metadata": {
+      "command": "<command>",
+      "count": 3,
+      "has_more": false,
+      "total": 3
+    }
+  }
+}

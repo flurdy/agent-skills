@@ -1,0 +1,12 @@
+{
+  "exit_code": 3,
+  "stdout": {
+    "status": "error",
+    "error_code": "AUTH_REJECTED",
+    "error_message": "Authentication failed",
+    "retryable": false,
+    "suggestions": [
+      "<suggestion>"
+    ]
+  }
+}

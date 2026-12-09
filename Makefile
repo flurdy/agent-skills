@@ -71,6 +71,7 @@ help:
 	@echo "make test-prompt-patterns"
 	@echo "make test-pickup"
 	@echo "make test-review-pr"
+	@echo "make test-jira-ticket"
 	@echo "make test-pr-status"
 	@echo "make test-pr-reviewers"
 	@echo "make test-review-requests"
@@ -126,7 +127,7 @@ clean-code:
 TEST_TARGETS := test-validate-skills test-assemble test-session-boundaries test-portability test-isolated-tmp test-prompt-catalog test-table-glyphs test-contract-check test-artifact-hygiene \
   test-second-opinion test-trello-beads test-project-brief test-outstanding-work test-skill-pilot \
   test-architect test-do-i-need-this test-pedantic-review test-verify-task test-sanity-check test-skills-review test-reassess test-pair-programming test-peer-session test-workspace-sync test-dependabot-remediation test-plan-to-backlog test-triage test-beads test-beads-setup test-beads-migrate test-next test-landscape test-handoffs \
-  test-pi-spend test-prompt-patterns test-pickup test-review-pr test-thoughtbox test-pr-status test-pr-reviewers test-review-requests test-request-review test-pr-feedback \
+  test-pi-spend test-prompt-patterns test-pickup test-review-pr test-thoughtbox test-jira-ticket test-pr-status test-pr-reviewers test-review-requests test-request-review test-pr-feedback \
   test-git-pr-lifecycle test-rebase test-total-review test-ready-to-merge test-ready-to-release test-release-ci test-release-order test-release-state test-release-status \
   test-today test-wrap-up test-watch-protocols test-watch-telemetry test-model-update-check test-vulnerability-triage
 
@@ -319,7 +320,10 @@ test-review-pr:
 	@bash skills/review-pr/tests/test-wrappers.sh
 	@bash skills/review-pr/tests/test-skill-contract.sh
 
-.PHONY: test-pr-status test-pr-reviewers
+.PHONY: test-jira-ticket test-pr-status test-pr-reviewers
+
+test-jira-ticket:
+	@python3 -B -m unittest discover -s skills/jira-ticket/tests -p 'test_*.py'
 
 test-pr-reviewers:
 	@python3 -B -m unittest discover -s skills/pr-reviewers/tests -p 'test_*.py'
