@@ -24,8 +24,11 @@ their existing tool path until one is added here. Writing to Jira is out of scop
 
 ## The helper
 
+`pr-status` ships the helper with its own skill so the fallback does not depend on which
+`jira-ticket` or `jira-cli` skill a client installs.
+
 ```bash
-~/.agents/skills/jira-ticket/scripts/jira-read.py latest-comment ABC-123 ABC-456
+~/.agents/skills/pr-status/scripts/jira-read.py latest-comment ABC-123 ABC-456
 ```
 
 - **CLI:** the single executable named by `JIRA_READ_CLI`, else `jira` on `PATH`. Point the variable
@@ -52,11 +55,11 @@ a usage error. An `error` entry is never a count: render it as unavailable. Do n
 
 ## Permissions
 
-Grant the helper, `Bash(~/.agents/skills/jira-ticket/scripts/jira-read.py:*)`, and nothing wider.
+Grant the helper, `Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*)`, and nothing wider.
 Never grant the Jira CLI itself (`Bash(jira:*)`): that also allows writes.
 
 ## Adding an operation
 
 Capture real read-only CLI output first, for success, an empty result, a missing issue and a
-refused sign-in. Sanitise it into [`tests/fixtures/cli/`](../tests/README.md), then add the
+refused sign-in. Sanitise it into [`tests/fixtures/jira-cli/`](../tests/fixtures/jira-cli/README.md), then add the
 operation with fixed arguments and a normalised result that existing consumers already use.

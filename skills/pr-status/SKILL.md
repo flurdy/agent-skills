@@ -1,7 +1,7 @@
 ---
 name: pr-status
 description: Show enriched status of your open PRs — CI checks, approvals, unresolved review threads, and linked Jira discussion, with transition-driven suggested next actions.
-allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-checks.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-reviews.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-threads.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-merge-state.sh:*), Bash(~/.agents/skills/pr-status/scripts/format-pr-tables.py:*), Bash(gh pr list:*), Bash(gh pr checks:*), Bash(gh pr view:*), Bash(gh search:*), Bash(date:*), Bash(~/.agents/skills/jira-ticket/scripts/jira-read.py:*), mcp__jira__jira_get"
+allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-checks.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-reviews.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-threads.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-merge-state.sh:*), Bash(~/.agents/skills/pr-status/scripts/format-pr-tables.py:*), Bash(gh pr list:*), Bash(gh pr checks:*), Bash(gh pr view:*), Bash(gh search:*), Bash(date:*), Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -202,7 +202,7 @@ identity as unavailable rather than issuing overlapping ad-hoc comment fetches.
 For every distinct Jira key found while rendering (open PRs: branch first, then title; recently closed PRs: title; using `/[A-Z]+-\d+/`), fetch its newest Jira comment. Include both open and recently closed PRs when they carry a ticket key; fetch each key once, even if multiple PRs use it.
 
 Use one backend for the run, in the order of the shared
-[Jira read backends](../jira-ticket/references/read-backends.md). Never call a tool this session
+[Jira read backends](references/read-backends.md). Never call a tool this session
 does not list, and never run a Jira CLI directly or probe for one.
 
 **When `mcp__jira__jira_get` is exposed**, make one call per key; calls may run in parallel:
@@ -219,14 +219,14 @@ mcp__jira__jira_get
 **Otherwise**, run the shared helper once with every key:
 
 ```bash
-~/.agents/skills/jira-ticket/scripts/jira-read.py latest-comment ABC-123 ABC-456
+~/.agents/skills/pr-status/scripts/jira-read.py latest-comment ABC-123 ABC-456
 ```
 
 It prints one JSON object keyed by ticket. Each value is either the same `{total, latest}` shape as
-the projection above or `{"error": ..., "detail": ...}`. A nonzero exit still carries complete JSON:
-use every entry, treat each `error` entry as a failed lookup, and do not retry or try another route.
-The helper needs Python 3.10+ and a Jira CLI (`JIRA_READ_CLI`, else `jira` on `PATH`); without one
-every key fails as `unavailable`.
+the projection above or `{"error": ..., "detail": ...}`. Exit 1 still carries complete JSON: use every entry and treat each `error` entry as a failed lookup.
+If the helper cannot run or produces no usable result, mark affected keys unavailable. Do not
+retry or try another route. The helper needs Python 3.10+ and a Jira CLI (`JIRA_READ_CLI`, else
+`jira` on `PATH`); without a CLI every key fails as `unavailable`.
 
 For a key with comments, render `💬 {total} · {latest author first name or @accountId} · {relative age}`. Render `—` for zero comments and `?` if its lookup fails. Do not show comment bodies in this status dashboard. Jira comment failures are non-fatal: render all PR data and add `_Some linked Jira discussion could not be fetched._` beneath the affected table(s). When the helper's reason is `auth` or `unavailable`, follow that note once with `_Jira sign-in was refused._` or `_No Jira reader is available in this session._`.
 

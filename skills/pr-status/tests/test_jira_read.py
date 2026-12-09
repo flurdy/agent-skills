@@ -11,8 +11,8 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 SKILLS = SKILL.parent
 SCRIPT = SKILL / "scripts" / "jira-read.py"
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cli"
-HELPER_GRANT = "Bash(~/.agents/skills/jira-ticket/scripts/jira-read.py:*)"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "jira-cli"
+HELPER_PATH = "~/.agents/skills/pr-status/scripts/jira-read.py"
 READ_ONLY = ["--read-only", "--agent", "--no-cache"]
 
 # Replays a planned response per issue key and records every argv it was given.
@@ -182,9 +182,13 @@ class JiraCliGrantTest(unittest.TestCase):
     def test_pr_status_reads_jira_through_the_helper(self):
         text = (SKILLS / "pr-status" / "SKILL.md").read_text()
         frontmatter = text.split("---", 2)[1]
-        self.assertIn(HELPER_GRANT, frontmatter)
+        self.assertIn(f"Bash({HELPER_PATH}:*)", frontmatter)
+        self.assertIn(f"{HELPER_PATH} latest-comment", text)
         self.assertIn("mcp__jira__jira_get", frontmatter)
-        self.assertIn("../jira-ticket/references/read-backends.md", text)
+        self.assertIn("(references/read-backends.md)", text)
+        reference = (SKILL / "references" / "read-backends.md").read_text()
+        self.assertIn(f"Bash({HELPER_PATH}:*)", reference)
+        self.assertNotIn("~/.agents/skills/jira-ticket/", text + reference)
 
 
 if __name__ == "__main__":

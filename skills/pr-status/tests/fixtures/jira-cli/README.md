@@ -1,12 +1,12 @@
 # Jira read helper tests
 
-Run `make test-jira-ticket` from the repository root (Python 3.10+, standard library only). The
+Run `make test-pr-status` from the repository root (Python 3.10+, standard library only). The
 suite drives `scripts/jira-read.py` against a stub CLI that replays the fixtures. It never runs a
 real Jira CLI, reads credentials or contacts a network.
 
 ## Fixtures
 
-Each file in `fixtures/cli/` is one CLI call: its `exit_code` and its `stdout`.
+Each JSON file here is one CLI call: its `exit_code` and its `stdout`.
 
 | Fixture | Source call | Notes |
 |---|---|---|
