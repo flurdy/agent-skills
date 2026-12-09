@@ -5,15 +5,15 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-sna
 model-tier: premium
 model: opus
 effort: xhigh
-version: "2.8.1"
+version: "2.9.0"
 author: "flurdy"
 ---
 
 # Review Pull Request
 
-Review one immutable GitHub pull-request snapshot. The workflow is read-only: it never submits a
-GitHub review, approval, change request, comment, Slack message, Jira mutation, checkout change, or
-other external action. No GitHub review is ever submitted by this skill.
+Review one immutable GitHub pull-request snapshot. The collector is read-only. A manual review
+may offer a separately approved temporary detached checkout (§3); it never switches the caller's
+branch. No GitHub review, comment, Slack message or Jira mutation is submitted by this skill.
 
 ## Usage
 
@@ -112,9 +112,17 @@ Remote identity and host rules follow [GitHub hosts](../pr-status/SKILL.md#githu
 host; other selectors use the default host. The checkout's origin must be on the PR's host. Host
 or alias recognition never replaces the repository, exact-HEAD, or clean-tree checks.
 
-When verification fails, state **Local repository search unavailable** with the collector's reason.
-Use only the bounded remote patches and metadata. Never search the workspace root or unrelated cwd,
-and never switch branches, fetch, reset, clean, create a worktree, or edit files.
+When the checkout verifies, `evidence.diffSource: local` means `evidence.files` contains Git patches
+from the unique merge base (`evidence.mergeBaseSha`) to the exact head, not a diff of the two tips.
+Renames appear as removal plus addition. The API per-file patch cap does not apply; total command
+output, file count and deadline still bound collection. A missing or ambiguous local merge base
+falls back to `diffSource: github-api` with a limitation. GitHub still supplies the identity checks.
+
+If no checkout verifies, state **Local repository search unavailable** with the collector's reason.
+Manual runs may offer the [attended detached checkout](references/detached-checkout.md) once,
+after the first snapshot and before analysis, if a verified checkout would help. Without approval,
+use remote evidence only. Never offer, create, fetch or remove a worktree in `--automation` or watch
+runs. Never search unrelated paths, switch the user's branch, reset, clean, or edit reviewed files.
 
 ## 4. Read feedback before forming an opinion
 
@@ -257,6 +265,7 @@ If genuinely empty, emit:
 **Confluence:** {None linked | title vN read, or id unavailable (reason), per page}
 **CI:** {exact-head rollup state}
 **Local checkout:** {verified path | unavailable reason}
+**Diff source:** {local at merge base SHA | github-api | unavailable}
 **Limitations:** {None | test files not fully read, incomplete deletion patches, or other limitations; include paths when applicable}
 
 ### Changes Overview

@@ -223,6 +223,8 @@ class FakeRunner:
             if isinstance(self.feedback, Exception):
                 raise self.feedback
             return json.dumps(self.feedback)
+        if args[:3] == ["git", "--no-replace-objects", "merge-base"]:
+            raise SNAPSHOT.CommandError("base object not present")
         if args[:2] == ["git", "-C"]:
             command = args[3:]
             if self.git_repository is None:
@@ -457,7 +459,7 @@ class SnapshotContractTest(unittest.TestCase):
                             ["rev-parse", "HEAD"],
                             ["status", "--porcelain", "--untracked-files=all"],
                         ],
-                        [args[3:] for args in runner.command_args() if args[0] == "git"],
+                        [args[3:] for args in runner.command_args() if args[:2] == ["git", "-C"]],
                     )
                     self.assertFalse(any(args[0] == "ssh" for args in runner.command_args()))
 
@@ -703,6 +705,54 @@ class SnapshotContractTest(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertIn("working tree is not clean", result["reason"])
 
+    def test_verified_checkout_reviews_only_branch_changes_without_api_patch_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+
+            def git(*args):
+                return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            git("init", "-b", "base")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test User")
+            git("remote", "add", "origin", "https://github.com/acme/widgets.git")
+            git("commit", "--allow-empty", "-m", "common ancestor")
+            ancestor = git("rev-parse", "HEAD")
+            (root / "base-only").write_text("base only\n")
+            git("add", "base-only")
+            git("commit", "-m", "advance base")
+            base = git("rev-parse", "HEAD")
+            checkout = root.parent / (root.name + "-review")
+            git("worktree", "add", "--detach", str(checkout), ancestor)
+            self.addCleanup(shutil.rmtree, checkout, True)
+            root = checkout
+            path = ":[literal].txt"
+            (root / path).write_text("review this entire line\n")
+            git("--literal-pathspecs", "add", "--", path)
+            git("commit", "-m", "advance head")
+            head = git("rev-parse", "HEAD")
+            initial, final = metadata(head), final_metadata(head)
+            for payload in (initial, final):
+                payload["data"]["repository"]["pullRequest"]["baseRefOid"] = base
+
+            class LocalRunner(FakeRunner):
+                def run(self, args, **kwargs):
+                    if args[0] == "git":
+                        return SNAPSHOT.SubprocessRunner().run(args, **kwargs)
+                    return super().run(args, **kwargs)
+
+            runner = LocalRunner(initial=initial, final=final, files=AssertionError("used API patches"))
+            result = SNAPSHOT.collect_snapshot("acme/widgets#42", runner=runner, cwd=root, patch_limit=2)
+            self.assertEqual("complete", result["status"], result["errors"])
+            self.assertEqual("local", result["evidence"]["diffSource"])
+            self.assertEqual(str(root), result["checkout"]["path"])
+            self.assertEqual(ancestor, result["evidence"]["mergeBaseSha"])
+            file, = result["evidence"]["files"]
+            self.assertEqual(path, file["path"])
+            self.assertFalse(file["patchTruncated"])
+            self.assertIn("+review this entire line", file["patch"])
+
     def test_exact_head_checkout_from_a_fork_is_accepted(self) -> None:
         result = SNAPSHOT.collect_snapshot(
             "acme/widgets#42",
@@ -713,6 +763,9 @@ class SnapshotContractTest(unittest.TestCase):
 
         self.assertEqual("complete", result["status"])
         self.assertTrue(result["checkout"]["available"])
+
+        self.assertEqual("github-api", result["evidence"]["diffSource"])
+        self.assertIn("local-diff", [entry["source"] for entry in result["limitations"]])
 
     def test_head_change_returns_stale_and_suppresses_review_readiness(self) -> None:
         runner = FakeRunner(final=final_metadata(HEAD_B))

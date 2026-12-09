@@ -95,4 +95,11 @@ if grep -Eq '^[[:space:]]*(gh pr review|gh pr comment|git checkout|git switch|gi
     fail 'review-pr must remain read-only'
 fi
 
+assert_contains 'Never offer, create, fetch or remove a worktree in `--automation` or watch'
+procedure="$TEST_DIR/../references/detached-checkout.md"
+for boundary in 'Ask once per manual run' 'worktree add --detach' '--expected-base BASE_SHA' \
+    'On **every exit**' 'worktree remove DEST' 'Keep it by choice only with explicit approval'; do
+    grep -Fq -- "$boundary" "$procedure" || fail "missing manual-checkout boundary: $boundary"
+done
+
 printf '%s\n' 'review-pr contract tests passed'

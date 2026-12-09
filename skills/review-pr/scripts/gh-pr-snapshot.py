@@ -752,11 +752,68 @@ def empty_result(limits: dict[str, int]) -> dict[str, Any]:
             "path": None,
             "reason": "target metadata unavailable",
         },
-        "evidence": {"files": [], "feedback": None},
+        "evidence": {"diffSource": None, "files": [], "feedback": None},
         "limits": limits,
         "errors": [],
         "limitations": [],
     }
+
+
+def collect_local_files(
+    result: dict[str, Any], target: dict[str, Any], *, runner: Any, deadline: float,
+    max_output_bytes: int, max_files: int,
+) -> bool:
+    """Read immutable objects only. Return False when no unique comparison base is available."""
+    root = Path(result["checkout"]["path"])
+
+    def git(*args: str) -> str:
+        return runner.run(["git", "--no-replace-objects", *args], cwd=root, deadline=deadline,
+                          max_output_bytes=max_output_bytes)
+
+    try:
+        ancestor = git("merge-base", "--all", target["baseSha"], target["headSha"]).strip()
+        valid_object_id(ancestor)  # zero or multiple merge bases are not an exact comparison
+    except CommandError:
+        result["limitations"].append(error_record("local-diff", "no unique local merge base; using API patches"))
+        return False
+
+    evidence = result["evidence"]
+    evidence.update(diffSource="local", mergeBaseSha=ancestor)
+    # One invocation binds the NUL-delimited inventory and unified patches to the same order
+    # and aggregate byte limit. Represent renames as removal + addition (no heuristic pairing).
+    raw = git("diff", "--numstat", "-z", "--patch", "--no-renames", "--no-ext-diff", "--no-textconv",
+              "--no-color", "--no-relative", "--ignore-submodules=none", "--submodule=short",
+              ancestor, target["headSha"], "--")
+    if not raw:
+        if target.get("changedFiles"):
+            raise CommandError("empty local comparison disagrees with GitHub's changed-file inventory")
+        return True
+    stats, boundary, diff = raw.partition("\x00\x00")
+    entries = stats.split("\x00")
+    patches = re.split(r"(?m)(?=^diff --git )", diff)[1:]
+    if not boundary or not diff.startswith("diff --git ") or len(entries) != len(patches):
+        raise CommandError("could not associate local diff statistics and patches")
+    if len(entries) > max_files:
+        raise CommandError(f"local diff exceeds the {max_files}-file limit")
+    for entry, patch in zip(entries, patches, strict=True):
+        fields = entry.split("\t", 2)
+        if len(fields) != 3 or not fields[2] or "\ufffd" in fields[2]:
+            raise CommandError("invalid local diff path or counts")
+        added, deleted, path = fields
+        binary = (added, deleted) == ("-", "-")
+        if not binary and not (added.isdecimal() and deleted.isdecimal()):
+            raise CommandError("invalid local diff counts")
+        header = patch.partition("\n@@")[0].splitlines()
+        status = ("added" if any(line.startswith("new file mode ") for line in header) else
+                  "removed" if any(line.startswith("deleted file mode ") for line in header) else "modified")
+        if binary:
+            bucket = "limitations" if is_test_path(path) else "errors"
+            result[bucket].append(error_record("files", f"binary patch for {path} was unavailable"))
+        evidence["files"].append({"path": path, "status": status, "additions": None if binary else int(added),
+                                  "deletions": None if binary else int(deleted),
+                                  "changes": None if binary else int(added) + int(deleted), "patch": patch,
+                                  "patchTruncated": False, "patchUnavailable": binary})
+    return True
 
 
 def collect_files(
@@ -771,6 +828,11 @@ def collect_files(
     max_files: int,
     patch_limit: int,
 ) -> None:
+    if result["checkout"]["available"] and collect_local_files(
+        result, target, runner=runner, deadline=deadline, max_output_bytes=max_output_bytes, max_files=max_files,
+    ):
+        return
+    result["evidence"]["diffSource"] = "github-api"
     file_payload = parse_json(
         runner.run(
             [
