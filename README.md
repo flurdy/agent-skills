@@ -57,6 +57,14 @@ make doctor    # verify the installation
 The installer manages individual symlinks rather than replacing destination
 roots, so unrelated user-owned skills, agents, and prompts remain untouched.
 
+For a reviewable, machine-readable preview, `make -s apply-plan` prints one `apply-plan/v1`
+JSON document and writes nothing: the destination folders, each link it would create or
+replace (with the current target), each stale managed link it would remove, and the inputs
+it resolved. `make apply EXPECT_PLAN_SHA256=<sha256 of that output>` applies only if the
+plan computed at that moment is byte-identical, and otherwise changes nothing. Plans do not
+support `PROFILE`, because a profile runs shell code a plan cannot describe. Unchanged
+links are re-created with the same target and are counted, not listed.
+
 ## Client support
 
 | Client | Skills | Agents | Prompt templates |

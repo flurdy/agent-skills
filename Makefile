@@ -25,7 +25,7 @@ COMMON_ENV := SHARED_REPO="$(SHARED_REPO)" PRIVATE_REPO="$(PRIVATE_REPO)" \
 CLAUDE_ENV := $(COMMON_ENV) AGENTS_DIR="$(AGENTS_DIR)"
 CODEX_ENV := $(COMMON_ENV) SKIP_AGENTS=1 SKIP_PROMPTS=1
 
-.PHONY: help check test test-session-boundaries test-portability test-contract-check lint-python clean-code security-scan validate-skills test-validate-skills test-assemble test-artifact-hygiene test-second-opinion test-trello-beads test-project-brief test-skill-pilot test-architect test-do-i-need-this test-plan-to-backlog test-beads test-next test-handoffs test-pi-spend test-pickup test-plan-day test-review-pr test-review-requests test-pr-feedback test-pr-feedback-actions test-git-pr-lifecycle test-rebase test-total-review test-ready-to-merge test-ready-to-release test-thoughtbox test-release-ci test-release-order test-release-state test-release-status test-today test-yesterday test-wrap-up test-watch-pr-feedback test-watch-prs test-watch-release test-watch-review-requests test-watch-rollouts test-watch-protocols list doctor doctor-codex clean clean-dry-run apply apply-codex dry-run dry-run-codex
+.PHONY: help check test test-session-boundaries test-portability test-contract-check lint-python clean-code security-scan validate-skills test-validate-skills test-assemble test-artifact-hygiene test-second-opinion test-trello-beads test-project-brief test-skill-pilot test-architect test-do-i-need-this test-plan-to-backlog test-beads test-next test-handoffs test-pi-spend test-pickup test-plan-day test-review-pr test-review-requests test-pr-feedback test-pr-feedback-actions test-git-pr-lifecycle test-rebase test-total-review test-ready-to-merge test-ready-to-release test-thoughtbox test-release-ci test-release-order test-release-state test-release-status test-today test-yesterday test-wrap-up test-watch-pr-feedback test-watch-prs test-watch-release test-watch-review-requests test-watch-rollouts test-watch-protocols list doctor doctor-codex clean clean-dry-run apply apply-plan apply-codex dry-run dry-run-codex
 
 help:
 	@echo "make check   (clean-code, lint-python, validate-skills, security-scan, test)"
@@ -102,6 +102,7 @@ help:
 	@echo "make apply MACHINE=my-machine CLIENTS='my-client my-other-client'"
 	@echo "make apply-codex PROFILE=my-machine  # compatibility alias; skips agents and prompts"
 	@echo "make dry-run PROFILE=my-machine"
+	@echo "make apply-plan      # read-only apply-plan/v1 JSON; bind a run with make apply EXPECT_PLAN_SHA256=<sha256>"
 	@echo "make dry-run-codex PROFILE=my-machine"
 	@echo "make clean"
 	@echo "make clean-dry-run"
@@ -442,6 +443,14 @@ clean-dry-run:
 
 apply:
 	@$(CLAUDE_ENV) $(ASSEMBLE) apply \
+	    $(if $(PROFILE),--profile "$(PROFILE)",) \
+	    $(if $(MACHINE),--machine "$(MACHINE)",) \
+	    $(if $(CLIENTS),--clients "$(CLIENTS)",) \
+	    $(if $(EXPECT_PLAN_SHA256),--expect-plan "$(EXPECT_PLAN_SHA256)",)
+
+# Read-only apply-plan/v1 JSON on stdout; make apply EXPECT_PLAN_SHA256=<sha256 of it> binds a run to it.
+apply-plan:
+	@$(CLAUDE_ENV) $(ASSEMBLE) apply --plan \
 	    $(if $(PROFILE),--profile "$(PROFILE)",) \
 	    $(if $(MACHINE),--machine "$(MACHINE)",) \
 	    $(if $(CLIENTS),--clients "$(CLIENTS)",)

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -120,7 +122,7 @@ class AssembleTest(unittest.TestCase):
         )
 
     def run_make(
-        self, target: str, check: bool = True
+        self, target: str, *variables: str, check: bool = True
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
@@ -130,6 +132,7 @@ class AssembleTest(unittest.TestCase):
                 target,
                 f"SHARED_REPO={self.shared}",
                 f"PRIVATE_REPO={self.private}",
+                *variables,
             ],
             capture_output=True,
             check=check,
@@ -141,6 +144,122 @@ class AssembleTest(unittest.TestCase):
     def assert_link(self, path: Path, target: Path) -> None:
         self.assertTrue(path.is_symlink(), f"expected symlink: {path}")
         self.assertEqual(str(target), os.readlink(path))
+
+    def plan(self, **environment: str) -> tuple[dict, str]:
+        result = self.run_assembler("apply", "--plan", **environment)
+        return json.loads(result.stdout), hashlib.sha256(result.stdout.encode()).hexdigest()
+
+    def managed_roots(self) -> list[Path]:
+        return [
+            self.canonical, self.claude, self.codex, self.agents,
+            self.prompts, self.pi_prompts, self.claude_commands,
+        ]
+
+    def links(self) -> dict[str, str]:
+        return {
+            str(entry): os.readlink(entry)
+            for root in self.managed_roots() if root.is_dir()
+            for entry in root.iterdir() if entry.is_symlink()
+        }
+
+    def observed_operations(self, before: dict[str, str], after: dict[str, str]) -> list[dict]:
+        operations = []
+        for path in sorted(before.keys() | after.keys()):
+            old, new = before.get(path), after.get(path)
+            if old is None:
+                operations.append({"action": "create", "path": path, "target": new})
+            elif new is None:
+                operations.append({"action": "remove", "path": path, "currentTarget": old})
+            elif old != new:
+                operations.append({"action": "replace", "path": path, "target": new, "currentTarget": old})
+        return operations
+
+    def link_operations(self, plan: dict) -> list[dict]:
+        return [operation for operation in plan["operations"] if operation["action"] != "mkdir"]
+
+    def test_plan_is_read_only_and_matches_a_fresh_apply(self) -> None:
+        plan, digest = self.plan()
+
+        self.assertEqual("apply-plan/v1", plan["schemaVersion"])
+        self.assertEqual("agent-skills", plan["installer"])
+        self.assertEqual("test-machine", plan["inputs"]["machine"])
+        self.assertEqual([], [path for path in (".agents", ".claude", ".pi", ".codex") if (self.home / path).exists()])
+        self.assertEqual(
+            sorted(str(root) for root in self.managed_roots()),
+            sorted(destination["path"] for destination in plan["destinations"]),
+        )
+        self.assertTrue(all(not destination["exists"] for destination in plan["destinations"]))
+        self.assertEqual(
+            sorted(str(root) for root in self.managed_roots() if root != self.codex),
+            sorted(operation["path"] for operation in plan["operations"] if operation["action"] == "mkdir"),
+        )
+        self.assertEqual(0, plan["unchanged"])
+
+        self.run_assembler("apply", "--expect-plan", digest)
+
+        self.assertEqual(self.observed_operations({}, self.links()), self.link_operations(plan))
+        self.assert_link(self.claude / "alpha", self.canonical / "alpha")
+        settled, _ = self.plan()
+        self.assertEqual([], settled["operations"])
+        self.assertEqual(6, settled["unchanged"])
+        self.assertEqual([], [path.name for root in self.managed_roots() if root.is_dir() for path in root.glob(".agent-skills-stage.*")])
+
+    def test_plan_lists_the_replacements_and_removals_apply_performs(self) -> None:
+        self.run_assembler("apply")
+        self.skill(self.private / "skills", "alpha", "private override")
+        self.skill(self.shared / "skills", "beta", "shared")
+        (self.shared / "prompts" / "about.md").unlink()
+        self.prompt(self.shared / "prompts", "next.md", "shared")
+        (self.shared / "agents" / "reviewer.md").unlink()
+        self.codex.mkdir(parents=True)
+        (self.codex / "alpha").symlink_to(self.shared / "skills" / "alpha")
+        (self.claude / "personal").mkdir()
+        (self.claude / "third-party").symlink_to(self.root)
+        before = self.links()
+
+        plan, digest = self.plan()
+        self.assertEqual(before, self.links())
+        self.run_assembler("apply", "--expect-plan", digest)
+
+        observed = self.observed_operations(before, self.links())
+        self.assertEqual(observed, self.link_operations(plan))
+        self.assertEqual(
+            {"create": 5, "remove": 5, "replace": 1},
+            {action: sum(1 for operation in observed if operation["action"] == action) for action in ("create", "remove", "replace")},
+        )
+        self.assertEqual(1, plan["unchanged"], "the Claude alias still points at the canonical alpha link")
+        self.assertTrue((self.claude / "third-party").is_symlink())
+
+    def test_expected_plan_mismatch_and_unsupported_plan_options_change_nothing(self) -> None:
+        _, digest = self.plan()
+        self.skill(self.shared / "skills", "beta", "shared")
+
+        stale = self.run_assembler("apply", "--expect-plan", digest, check=False)
+        self.assertNotEqual(0, stale.returncode)
+        self.assertIn("no longer matches", stale.stderr)
+        for arguments in (
+            ("apply", "--expect-plan", "not-a-digest"),
+            ("apply", "--plan", "--dry-run"),
+            ("apply", "--plan", "--profile", "work"),
+            ("apply", "--expect-plan", digest, "--profile", "work"),
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertNotEqual(0, self.run_assembler(*arguments, check=False).returncode)
+        self.assertFalse((self.home / ".agents").exists())
+        self.assertFalse((self.home / ".claude").exists())
+
+    def test_make_plan_target_prints_only_the_plan_that_make_apply_accepts(self) -> None:
+        planned = self.run_make("-s", "apply-plan")
+        plan = json.loads(planned.stdout)
+        digest = hashlib.sha256(planned.stdout.encode()).hexdigest()
+
+        self.assertEqual("apply-plan/v1", plan["schemaVersion"])
+        self.assertFalse((self.home / ".agents").exists())
+        rejected = self.run_make("apply", f"EXPECT_PLAN_SHA256={'0' * 64}", check=False)
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertFalse((self.home / ".agents").exists())
+        self.run_make("apply", f"EXPECT_PLAN_SHA256={digest}")
+        self.assert_link(self.canonical / "alpha", self.shared / "skills" / "alpha")
 
     def test_fresh_apply_uses_canonical_root_and_preserves_user_content(self) -> None:
         self.claude.mkdir(parents=True)

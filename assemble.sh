@@ -29,13 +29,17 @@ SKIP_PROMPTS="${SKIP_PROMPTS:-0}"
 LAYERS_ORDER="${LAYERS_ORDER:-shared private machine clients}"
 PI_SETTINGS_FILE="${PI_SETTINGS_FILE:-$HOME/.pi/agent/settings.json}"
 
-log() { printf '%s\n' "$*"; }
+# Plan mode keeps stdout for the plan document alone.
+LOG_FD=1
+log() { printf '%s\n' "$*" >&"$LOG_FD"; }
 err() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
 Usage:
   assemble.sh apply [--profile NAME] [--machine NAME] [--clients "a b c"] [--dry-run]
+  assemble.sh apply --plan [--machine NAME] [--clients "a b c"]
+  assemble.sh apply --expect-plan SHA256 [--machine NAME] [--clients "a b c"]
   assemble.sh clean [--dry-run]
   assemble.sh doctor
   assemble.sh list
@@ -48,6 +52,10 @@ Notes:
 - Installs prompt templates in PROMPTS_DIR (default: ~/.agents/prompts) with
   per-prompt aliases in PI_PROMPTS_DIR and CLAUDE_COMMANDS_DIR unless SKIP_PROMPTS=1.
 - Preserves unmanaged files, directories, and third-party symlinks.
+- --plan writes nothing and prints one apply-plan/v1 JSON document on stdout: destination
+  folders, link creations and replacements, stale-link removals. --expect-plan applies only
+  when the plan computed at that moment has the SHA-256 of that output. Neither accepts
+  --profile, because a profile runs shell code a plan cannot describe.
 - Refuses symlinked destination roots and collisions before making changes.
 
 Env:
@@ -440,6 +448,130 @@ unit_link_target() {
     prompt-alias) printf '%s\n' "$PROMPTS_DIR/$name" ;;
     *) printf '%s\n' "${desired[$name]}" ;;
   esac
+}
+
+plan_record() {
+  printf '%s\0%s\0%s\0%s\0' "$1" "${2:-}" "${3:-}" "${4:-}"
+}
+
+# Mirrors install_desired_units for one destination, read-only, on the pre-apply filesystem.
+# An empty target mode means nothing is installed there: only managed links are removed.
+plan_destination() {
+  local destination="$1"
+  local ownership="$2"
+  local desired_name="$3"
+  local target_mode="$4"
+  local physical
+  local name
+  local path
+  local expected
+  local current
+  local item
+  local -n desired="$desired_name"
+
+  physical="$(physical_path "$destination")"
+  if [[ -d "$destination" ]]; then
+    plan_record destination "$physical" yes
+  else
+    plan_record destination "$physical" no
+    [[ -z "$target_mode" ]] || plan_record mkdir "$physical"
+  fi
+  if [[ -n "$target_mode" ]]; then
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      path="$destination/$name"
+      expected="$(unit_link_target "$target_mode" "$name" "$desired_name")"
+      if [[ ! -e "$path" && ! -L "$path" ]]; then
+        plan_record create "$physical/$name" "$expected"
+        continue
+      fi
+      current="$(readlink -- "$path")"
+      if [[ "$current" == "$expected" ]]; then
+        plan_record unchanged "$physical/$name"
+      else
+        plan_record replace "$physical/$name" "$expected" "$current"
+      fi
+    done < <(sorted_keys "$desired_name")
+  fi
+
+  [[ -d "$destination" ]] || return 0
+  shopt -s nullglob dotglob
+  for item in "$destination"/*; do
+    name="$(basename -- "$item")"
+    if is_managed_symlink "$ownership" "$item" && [[ -z "${desired[$name]+present}" ]]; then
+      plan_record remove "$physical/$name" "" "$(readlink -- "$item")"
+    fi
+  done
+  shopt -u nullglob dotglob
+}
+
+# shellcheck disable=SC2034  # Read through a nameref.
+declare -A NO_UNITS=()
+
+plan_records() {
+  local machine="$1"
+  local clients="$2"
+
+  plan_record input machine "$machine"
+  plan_record input clients "$clients"
+  plan_record input layersOrder "$LAYERS_ORDER"
+  plan_record input sharedRepo "$SHARED_REPO"
+  plan_record input privateRepo "$PRIVATE_REPO"
+  plan_record input skipAgents "$SKIP_AGENTS"
+  plan_record input skipPrompts "$SKIP_PROMPTS"
+
+  plan_destination "$SKILLS_DIR" repo DESIRED_SKILLS repo
+  if ! same_path "$CLAUDE_SKILLS_DIR" "$SKILLS_DIR"; then
+    plan_destination "$CLAUDE_SKILLS_DIR" claude DESIRED_SKILLS claude
+  fi
+  if [[ "$SKIP_AGENTS" -eq 0 ]]; then
+    plan_destination "$AGENTS_DIR" repo DESIRED_AGENTS repo
+  fi
+  if [[ "$SKIP_PROMPTS" -eq 0 ]]; then
+    plan_destination "$PROMPTS_DIR" prompt DESIRED_PROMPTS prompt
+    plan_destination "$PI_PROMPTS_DIR" prompt-alias DESIRED_PROMPTS prompt-alias
+    plan_destination "$CLAUDE_COMMANDS_DIR" prompt-alias DESIRED_PROMPTS prompt-alias
+  fi
+  if ! same_path "$LEGACY_CODEX_SKILLS_DIR" "$SKILLS_DIR" \
+    && ! same_path "$LEGACY_CODEX_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; then
+    plan_destination "$LEGACY_CODEX_SKILLS_DIR" repo NO_UNITS ""
+  fi
+}
+
+# Deterministic output: the SHA-256 of these bytes is what --expect-plan compares.
+apply_plan_json() {
+  plan_records "$1" "$2" | python3 -c '
+import json
+import sys
+
+fields = sys.stdin.buffer.read().split(b"\0")[:-1]
+plan = {
+    "schemaVersion": "apply-plan/v1",
+    "installer": "agent-skills",
+    "inputs": {},
+    "destinations": [],
+    "operations": [],
+    "unchanged": 0,
+}
+for start in range(0, len(fields), 4):
+    kind, path, target, current = (field.decode("utf-8", "surrogateescape") for field in fields[start:start + 4])
+    if kind == "input":
+        plan["inputs"][path] = target
+    elif kind == "destination":
+        plan["destinations"].append({"path": path, "exists": target == "yes"})
+    elif kind == "unchanged":
+        plan["unchanged"] += 1
+    else:
+        operation = {"action": kind, "path": path}
+        if target:
+            operation["target"] = target
+        if current:
+            operation["currentTarget"] = current
+        plan["operations"].append(operation)
+plan["destinations"].sort(key=lambda destination: destination["path"])
+plan["operations"].sort(key=lambda operation: (operation["path"], operation["action"]))
+print(json.dumps(plan, indent=2))
+'
 }
 
 declare -a STAGE_DIRS=()
@@ -884,6 +1016,10 @@ cmd_apply() {
   local machine=""
   local clients=""
   local dry_run=0
+  local plan=0
+  local expect_plan=0
+  local expected_digest=""
+  local plan_json
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -891,10 +1027,22 @@ cmd_apply() {
       --machine) machine="${2:-}"; shift 2 ;;
       --clients) clients="${2:-}"; shift 2 ;;
       --dry-run) dry_run=1; shift ;;
+      --plan) plan=1; shift ;;
+      --expect-plan) expect_plan=1; expected_digest="${2:-}"; shift 2 ;;
       -h|--help) usage; exit 0 ;;
       *) err "Unknown arg: $1" ;;
     esac
   done
+
+  if [[ "$plan" -eq 1 || "$expect_plan" -eq 1 ]]; then
+    [[ "$plan" -eq 0 || "$expect_plan" -eq 0 ]] || err "Use either --plan or --expect-plan, not both."
+    [[ "$dry_run" -eq 0 ]] || err "--dry-run cannot be combined with --plan or --expect-plan."
+    [[ -z "$profile" ]] || err "Plans do not support --profile: a profile runs shell code a plan cannot describe."
+    if [[ "$expect_plan" -eq 1 && ! "$expected_digest" =~ ^[0-9a-f]{64}$ ]]; then
+      err "--expect-plan needs the lowercase SHA-256 of the apply --plan output."
+    fi
+  fi
+  [[ "$plan" -eq 0 ]] || LOG_FD=2
 
   [[ -n "$profile" ]] && load_profile "$profile"
   machine="${machine:-${MACHINE:-}}"
@@ -903,6 +1051,17 @@ cmd_apply() {
 
   collect_desired_units "$machine" "$clients"
   preflight_apply
+
+  if [[ "$plan" -eq 1 || "$expect_plan" -eq 1 ]]; then
+    plan_json="$(apply_plan_json "$machine" "$clients")"
+    if [[ "$plan" -eq 1 ]]; then
+      printf '%s\n' "$plan_json"
+      return 0
+    fi
+    if [[ "$(printf '%s\n' "$plan_json" | sha256sum | cut -d' ' -f1)" != "$expected_digest" ]]; then
+      err "The apply plan no longer matches --expect-plan; nothing was changed. Review a new plan first."
+    fi
+  fi
 
   ensure_target_dir "$SKILLS_DIR" "$dry_run"
   if ! same_path "$CLAUDE_SKILLS_DIR" "$SKILLS_DIR"; then
