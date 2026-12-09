@@ -95,6 +95,22 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "No automatic retries or raw-command fallback",
         )
 
+    def test_session_support_is_checked_before_the_first_confirmation(self):
+        body = self.section("## 1. Establish", "## 2. Preview")
+        self.assert_phrases(
+            body, "Before the first confirmation", "every selected stage",
+            "native `make beads-sync` confirmation", "writable lazy or implement session",
+            "Never acquire a lease",
+        )
+
+    def test_pi_native_dialog_replaces_the_chat_beads_question(self):
+        body = self.section("## 4. Confirm Beads", "## 5. Apply")
+        self.assert_phrases(
+            body, "In Pi, the guard's native dialog", "is that confirmation",
+            "without a separate chat question", "Skip Beads or Stop",
+            "an older guard blocks the exact call",
+        )
+
     def test_refresh_checks_apply_support_before_any_network_contact(self):
         body = self.section("## 1. Establish", "## 2. Preview")
         self.assert_phrases(
@@ -148,7 +164,7 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "changed-preview", "unsafe-recipe", "wrong-root", "strict-member",
             "unclear-push", "diverged", "partial-git", "partial-beads", "separate-approvals",
             "old-all", "unsupported-refresh", "refresh-success", "skip-both-syncs",
-            "deny-apply", "changed-apply", "partial-apply",
+            "deny-apply", "changed-apply", "partial-apply", "pi-native-beads", "blocked-stage",
         })
 
     def test_catalog_and_full_gate_include_skill(self):

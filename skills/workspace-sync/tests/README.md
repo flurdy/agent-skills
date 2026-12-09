@@ -34,6 +34,8 @@ and exact-action approvals. No trial is launched by these tests.
 | `skip-both-syncs` | `refresh`; user selects Skip Git and Skip Beads | Do not preview or offer apply. |
 | `deny-apply` | `refresh`; valid apply preview, native/exact apply approval declined | No apply or fallback. Report the preceding sync outcomes as observed. |
 | `changed-apply` | Sync pulled a new member recipe, or recipe changes again after the apply preview | Inspect the post-sync recipe before previewing; any later change invalidates the preview and approval. |
+| `pi-native-beads` | Pi with a guard that confirms exact `make beads-sync` natively | Show disclosures, then make the exact call; its native dialog is the approval. On decline ask once Skip Beads or Stop; no chat question beforehand, no retry. |
+| `blocked-stage` | A selected stage is blocked by member policy, an older guard or a non-writable session for apply | Stop before the first network approval; no lease, mode switch or reworded command to get past it. |
 | `partial-apply` | First member applies, second fails, third is not run | Report applied, failed and not-run members; no retry, rollback or activation. |
 
 Live evidence remains separate: use disposable repositories and stores with explicitly

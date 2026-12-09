@@ -6,7 +6,7 @@ disable-model-invocation: true
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.2.0"
+version: "0.3.0"
 author: "flurdy"
 ---
 
@@ -90,6 +90,12 @@ workspace-owned declarations with the target's store set. An ownership conflict,
 unavailable source blocks execution rather than authorizing initialization or silently dropping it.
 Verify the selected remote aliases and effective export/backup side effects locally; do not print
 credentials, reconfigure remotes, start servers or contact remotes to test access.
+
+Before the first confirmation, check that member policies and the current session permit every selected stage.
+In guarded Pi sessions, Beads sync needs a pi-session-mode revision with the native `make beads-sync` confirmation,
+and `refresh` apply needs a writable lazy or implement session for `run_admin`. If a selected stage
+is blocked, stop before asking for any network approval. Never acquire a lease, switch modes or
+use another command form merely to get past a guard.
 
 For `refresh` only, before any network contact, require reviewed `make apply-all-check` and
 `make apply-all` targets and explicit attended-apply policy at this workspace root. Verify that
@@ -195,9 +201,14 @@ unique store, the configured `origin` alias, sequential pull then non-force push
 conflicts, per-store continuation on errors, and overall non-zero failure behavior. No remote
 freshness promise comes from the preview.
 
-Ask one separate `AskUserQuestion`: **Run make beads-sync**, **Skip Beads**, or **Stop**. Missing,
-declined, abandoned or ambiguous approval sends nothing. The preview, a prior invocation or Git
-approval never replaces this confirmation. After approval use the next tool call, visibly and alone:
+Outside Pi, ask one separate `AskUserQuestion`: **Run make beads-sync**, **Skip Beads**, or **Stop**.
+Missing, declined, abandoned or ambiguous approval sends nothing. The preview, a prior invocation or Git
+approval never replaces this confirmation. After approval use the next tool call, visibly and alone.
+
+In Pi, the guard's native dialog for the exact call below is that confirmation: show the disclosures
+above in chat, then make the call without a separate chat question. A decline, expiry or block means
+nothing ran; in `both` or `refresh`, ask once whether to Skip Beads or Stop. If an older guard blocks the exact call,
+report it and stop rather than taking a lease or rewording the command.
 
 ```bash
 make beads-sync
