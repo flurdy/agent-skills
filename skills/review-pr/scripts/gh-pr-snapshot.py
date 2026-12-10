@@ -36,6 +36,7 @@ DEFAULT_OUTPUT_BYTES = 4_000_000
 DEFAULT_BODY_CHARS = 20_000
 DEFAULT_PATCH_CHARS = 20_000
 DEFAULT_MAX_FILES = 100
+RETRY_CHARS = 100_000
 CLOSED_LIFECYCLES = frozenset({"resolved", "outdated", "dismissed"})
 
 QUALIFIED_SELECTOR = re.compile(
@@ -881,7 +882,7 @@ def collect_files(
                     "files",
                     f"patch for {item['filename']} exceeded {patch_limit} characters",
                     "truncated",
-                )
+                ) | {"limit": "patchCharsPerFile"}
             )
         files.append(
             {
@@ -1005,6 +1006,7 @@ def collect_snapshot(
     patch_limit: int = DEFAULT_PATCH_CHARS,
     max_output_bytes: int = DEFAULT_OUTPUT_BYTES,
     hosts: frozenset[str] | None = None,
+    _deadline: float | None = None,
 ) -> dict[str, Any]:
     runner = runner or SubprocessRunner()
     hosts = known_github_hosts() if hosts is None else frozenset(hosts) | {DEFAULT_HOST}
@@ -1021,7 +1023,7 @@ def collect_snapshot(
         "commandOutputBytes": max_output_bytes,
     }
     result = empty_result(limits)
-    deadline = monotonic() + max(0.1, timeout)
+    deadline = _deadline if _deadline is not None else monotonic() + max(0.1, timeout)
 
     try:
         resolved = resolve_target(
@@ -1117,7 +1119,7 @@ def collect_snapshot(
                     "metadata",
                     f"PR body exceeded {body_limit} characters",
                     "truncated",
-                )
+                ) | {"limit": "bodyChars"}
             )
 
     if not verify_only:
@@ -1217,6 +1219,35 @@ def collect_snapshot(
     return result
 
 
+def collect_with_retry(selector: str | None, *, timeout: float = DEFAULT_TIMEOUT_SECONDS, **options: Any) -> dict[str, Any]:
+    deadline = monotonic() + max(0.1, timeout)
+    first = collect_snapshot(selector, timeout=timeout, _deadline=deadline, **options)
+    if first["status"] != "partial" or not first["errors"]:
+        return first
+    adjustable = {"patchCharsPerFile": "patch_limit", "bodyChars": "body_limit"}
+    for error in first["errors"]:
+        limit = error.get("limit")
+        if error["kind"] != "truncated" or limit not in adjustable or first["limits"][limit] >= RETRY_CHARS:
+            return first
+        options[adjustable[limit]] = RETRY_CHARS
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        return first
+    target = first["target"]
+    options.update(expected_head=target["headSha"], expected_base=target["baseSha"])
+    qualified = f"{target['host']}/{target['repository']}#{target['number']}"
+    second = collect_snapshot(qualified, timeout=remaining, _deadline=deadline, **options)
+    second["limits"]["retriedTruncation"] = True
+    if second["status"] in {"complete", "partial"} and (
+        target["nodeId"] != second["target"]["nodeId"] or (
+            second["snapshot"]["stateKey"] and first["snapshot"]["stateKey"] != second["snapshot"]["stateKey"]
+        )
+    ):
+        second.update(status="stale", reviewReady=False)
+        second["errors"].append(error_record("retry", "review state changed between snapshots", "stale"))
+    return second
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", nargs="?")
@@ -1229,6 +1260,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-files", type=int, default=DEFAULT_MAX_FILES)
     parser.add_argument("--body-limit", type=int, default=DEFAULT_BODY_CHARS)
     parser.add_argument("--patch-limit", type=int, default=DEFAULT_PATCH_CHARS)
+    parser.add_argument("--retry-truncation", action="store_true")
     parser.add_argument("--max-output-bytes", type=int, default=DEFAULT_OUTPUT_BYTES)
     parser.add_argument("--pretty", action="store_true")
     return parser.parse_args(argv)
@@ -1236,7 +1268,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     arguments = parse_args(argv)
-    result = collect_snapshot(
+    collect = collect_with_retry if arguments.retry_truncation else collect_snapshot
+    result = collect(
         arguments.target,
         expected_head=arguments.expected_head,
         expected_base=arguments.expected_base,

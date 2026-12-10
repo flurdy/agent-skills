@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-sna
 model-tier: premium
 model: opus
 effort: xhigh
-version: "2.9.0"
+version: "2.10.0"
 author: "flurdy"
 ---
 
@@ -56,7 +56,7 @@ current route satisfies the premium tier. If either condition fails, return `sta
 
 ## 2. Collect one qualified snapshot
 
-Run the collector once before analysis:
+Run the collector before analysis. Pass the remaining deadline and enable its bounded truncation retry:
 
 ```bash
 ~/.agents/skills/review-pr/scripts/gh-pr-snapshot.py \
@@ -64,8 +64,19 @@ Run the collector once before analysis:
   --expected-head HEAD_SHA_IF_SUPPLIED \
   --checkout CHECKOUT_IF_SUPPLIED \
   --timeout REMAINING_SECONDS \
-  --pretty
+  --retry-truncation --pretty
 ```
+
+`--patch-limit N` caps characters **per API file patch**; `--body-limit N` caps the PR body and
+feedback text. Both default to 20,000 to keep ordinary snapshots small. `--retry-truncation`
+recollects at most once, and only if every blocking error is a per-file API patch or PR-body cap.
+Only the affected limits grow to 100,000. It pins the original repository, PR, head and base,
+checks the review state, and shares the original deadline. If time is exhausted or a required
+limit is already at least 100,000, no retry runs. File-count limits, unavailable patches, feedback
+errors/truncation, local diff limits and mixed causes are not retryable. Limitations alone do not
+trigger a retry. Use the final status, including `partial` or `stale`; do not loop or manually
+raise limits again. `limits.retriedTruncation: true` identifies the second attempt. Do not enable
+another retry when recollecting for an optional checkout or performing the final identity check.
 
 Omit absent options. With numeric or no selector, the collector uses the current checkout only to
 resolve the shorthand, then passes explicit owner/repository to every remote request.

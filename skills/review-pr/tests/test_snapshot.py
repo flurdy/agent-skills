@@ -211,7 +211,7 @@ class FakeRunner:
             )
         if args[:3] == ["gh", "api", "graphql"]:
             self.graphql_calls += 1
-            response = self.initial if self.graphql_calls == 1 else self.final
+            response = self.initial if f"query={SNAPSHOT.INITIAL_QUERY}" in args else self.final
             if isinstance(response, Exception):
                 raise response
             return json.dumps(response)
@@ -909,6 +909,50 @@ class SnapshotContractTest(unittest.TestCase):
         self.assertFalse(result["reviewReady"])
         self.assertEqual("metadata", result["errors"][0]["source"])
         self.assertIn("GitHub unavailable", result["errors"][0]["message"])
+
+    def test_only_character_caps_get_one_larger_pinned_retry(self) -> None:
+        runner = FakeRunner()
+        result = SNAPSHOT.collect_with_retry("42", runner=runner, cwd=Path("/workspace"),
+                                             patch_limit=2, body_limit=3)
+        self.assertEqual("complete", result["status"], result["errors"])
+        self.assertEqual(4, runner.graphql_calls)
+        self.assertEqual(100_000, result["limits"]["patchCharsPerFile"])
+        self.assertEqual(100_000, result["limits"]["bodyChars"])
+        self.assertEqual(1, sum(args[:3] == ["gh", "repo", "view"] for args in runner.command_args()))
+
+    def test_retry_skips_expired_budget_and_pins_both_revisions(self) -> None:
+        runner = FakeRunner()
+        with mock.patch.object(SNAPSHOT, "monotonic", side_effect=[0.0, 2.0]):
+            expired = SNAPSHOT.collect_with_retry("acme/widgets#42", runner=runner, timeout=1, patch_limit=2)
+        self.assertEqual("partial", expired["status"])
+        self.assertEqual(2, runner.graphql_calls)
+
+        class MovedBase(FakeRunner):
+            def run(self, args, **kwargs):
+                if self.graphql_calls == 2:
+                    self.initial["data"]["repository"]["pullRequest"]["baseRefOid"] = BASE_B
+                return super().run(args, **kwargs)
+
+        stale = SNAPSHOT.collect_with_retry("acme/widgets#42", runner=MovedBase(), patch_limit=2)
+        self.assertEqual("stale", stale["status"])
+        self.assertEqual("expected-base", stale["errors"][0]["source"])
+        self.assertFalse(stale["reviewReady"])
+
+    def test_larger_patch_still_partial_after_two_attempts(self) -> None:
+        runner = FakeRunner(files=[{"filename": "src/widget.ts", "patch": "+" * 100_001}])
+        result = SNAPSHOT.collect_with_retry("acme/widgets#42", runner=runner)
+        self.assertEqual("partial", result["status"])
+        self.assertEqual(4, runner.graphql_calls)
+        self.assertEqual(SNAPSHOT.DEFAULT_BODY_CHARS, result["limits"]["bodyChars"])
+
+    def test_other_partial_causes_never_trigger_retry(self) -> None:
+        for runner in [FakeRunner(initial=metadata(changed_files=2)),
+                       FakeRunner(files=[{"filename": "src/widget.ts"}]),
+                       FakeRunner(feedback=SNAPSHOT.CommandError("unavailable"))]:
+            with self.subTest(runner=runner):
+                result = SNAPSHOT.collect_with_retry("acme/widgets#42", runner=runner, body_limit=2)
+                self.assertEqual("partial", result["status"])
+                self.assertEqual(2, runner.graphql_calls)
 
     def test_missing_patches_and_truncated_feedback_are_partial(self) -> None:
         feedback = {
