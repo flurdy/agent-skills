@@ -1595,7 +1595,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
     def test_workflow_action_email_spans_are_narrow(self) -> None:
         helper = load_helper_module()
-        reference = b"invented-org/sample-action@v9.8.7"
+        reference = b"invented-org/sample-action@v9.8.7-rc"
         email = b"nobody" + b"@reserved.zzsynthetic"
         cases = [
             (b"        uses: " + reference, 0),
@@ -1624,15 +1624,15 @@ class ArtifactHygieneCliTests(unittest.TestCase):
             (b"uses: '" + reference + b"'#comment", 1),
             (b"uses: '" + reference + b"' # '" + email, 1),
             (b"uses: '" + reference + b"' " + email, 2),
-            (b"uses: /sample-action@v9.8.7", 1),
-            (b"uses: invented-org//sample-action@v9.8.7", 1),
-            (b"uses: invented-org/sample-action/../x@v9.8.7", 1),
-            (b"uses: ./sample-action@v9.8.7", 1),
-            (b"uses: docker://invented-org/sample-action@v9.8.7", 0),
-            (b"uses: invented-org/sample-action@v09.8.7", 1),
-            (b"uses: invented-org/sample-action@v9.08.7", 1),
-            (b"uses: invented-org/sample-action@v9.8.07", 1),
-            (b"uses: invented-org/sample-action@v9.8.7.6", 1),
+            (b"uses: /sample-action@v9.8.7-rc", 1),
+            (b"uses: invented-org//sample-action@v9.8.7-rc", 1),
+            (b"uses: invented-org/sample-action/../x@v9.8.7-rc", 1),
+            (b"uses: ./sample-action@v9.8.7-rc", 1),
+            (b"uses: docker://invented-org/sample-action@v9.8.7-rc", 0),
+            (b"uses: invented-org/sample-action@v09.8.7-rc", 1),
+            (b"uses: invented-org/sample-action@v9.08.7-rc", 1),
+            (b"uses: invented-org/sample-action@v9.8.07-rc", 1),
+            (b"uses: invented-org/sample-action@v9.8.7.6-rc", 1),
             (b"uses: invented-org/sample-action@v9.8.7-rc.01", 1),
             (b"uses: '" + reference + b'"', 1),
             (b"uses: '" + reference, 1),
@@ -1665,7 +1665,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
     def test_workflow_reference_limit_excludes_quotes_and_comments(self) -> None:
         helper = load_helper_module()
-        prefix = b"invented-org/sample-action@v1.2.3+"
+        prefix = b"invented-org/sample-action@v1.2.3-rc+"
         email = b"nobody" + b"@reserved.zzsynthetic"
         for length, count in [(512, 0), (513, 1)]:
             reference = prefix + b"x" * (length - len(prefix))
@@ -1683,7 +1683,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
     def test_workflow_skips_preserve_adjacent_email_offsets(self) -> None:
         helper = load_helper_module()
-        reference = b"invented-org/sample-action@v1.2.3"
+        reference = b"invented-org/sample-action@v1.2.3-rc"
         email = b"nobody" + b"@reserved.zzsynthetic"
         data = (b"uses: '" + reference + b"'  \r\n# " + email + b"\r\nuses: "
                 + reference + b" # " + email + b"\nuses: \"" + reference + b"\"\n" + email)
@@ -1708,7 +1708,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
         with mock.patch.object(helper, "monotonic", side_effect=clock), mock.patch.object(helper, "WORKFLOW_ACTION_LINE", pattern):
             findings = helper.detect_non_secret(
-                b"uses: invented-org/sample-action@v1.2.3\n" * 100,
+                b"uses: invented-org/sample-action@v1.2.3-rc\n" * 100,
                 source="branch-history", path=".github/workflows/synthetic.yml",
                 deadline=1.0, coverage=coverage,
             )
@@ -1734,7 +1734,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         detector = helper.CustomDetector(email.category, email.detector, email.severity, pattern, email.canary)
         with mock.patch.object(helper, "monotonic", side_effect=lambda: 2.0 if matched >= 2 else 0.0):
             findings = helper.detect_non_secret(
-                b"uses: invented-org/sample-action@v1.2.3\n" * 100,
+                b"uses: invented-org/sample-action@v1.2.3-rc\n" * 100,
                 source="branch-history", path=".github/workflows/synthetic.yml",
                 deadline=1.0, coverage=coverage, detectors=(detector,),
             )
@@ -1753,7 +1753,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
                 comparisons += 1
                 return super().__le__(other)
 
-        line = b"uses: invented-org/sample-action@v1.2.3\n"
+        line = b"uses: invented-org/sample-action@v1.2.3-rc\n"
         count = 1000
         spans = tuple((CountedOffset(index * len(line) + 6), CountedOffset((index + 1) * len(line) - 1)) for index in range(count))
         coverage = helper.Coverage("branch-history")
@@ -1769,7 +1769,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
 
     def test_workflow_action_recognition_is_path_scoped(self) -> None:
         helper = load_helper_module()
-        data = b"uses: invented-org/sample-action@v9.8.7\n"
+        data = b"uses: invented-org/sample-action@v9.8.7-rc\n"
         paths = [
             (".github/workflows/synthetic.yml", 0),
             (".github/workflows/synthetic.yaml", 0),
@@ -1799,7 +1799,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         self.repository.commit_all("base")
         self.repository.mark_base()
         path = ".github/workflows/synthetic.yml"
-        reference = "invented-org/sample-action@v9.8.7"
+        reference = "invented-org/sample-action@v9.8.7-rc"
         workflow = "name: Synthetic\non: push\njobs:\n  check:\n    steps:\n      - uses: "
         self.repository.write(path, workflow + reference + "\n")
         self.repository.commit_all("ci: add synthetic action")
@@ -1830,6 +1830,28 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         self.assertNotIn("FINDING_MARKER", blocked.stdout)
         self.assertEqual(self.repository.state(), before)
 
+    def test_email_detector_requires_a_letter_in_the_final_domain_label(self) -> None:
+        helper = load_helper_module()
+        cases = [
+            (b'mode "2560x1440@59.951"', 0),
+            (b"output 1920x1080@60.000 scale 1", 0),
+            (b"user@10.0.0.1", 0),
+            (b"user@host.123", 0),
+            (b"user@host.123.dev", 1),
+            (b"user@123.acme.dev", 1),
+            (b"user@acme.d3v", 1),
+        ]
+        for data, expected_count in cases:
+            with self.subTest(data=data):
+                coverage = helper.Coverage("branch-history")
+                findings = helper.detect_non_secret(
+                    data, source="branch-history", path=".config/niri/config.kdl",
+                    deadline=helper.monotonic() + 5, coverage=coverage,
+                )
+                emails = [item for item in findings if item["detector"] == "pii.email"]
+                self.assertEqual(len(emails), expected_count)
+                self.assertEqual(coverage.status, "complete")
+
     def test_email_detector_skips_only_bounded_numeric_npm_versions(self) -> None:
         helper = load_helper_module()
         cases = [
@@ -1843,22 +1865,22 @@ class ArtifactHygieneCliTests(unittest.TestCase):
             (b"`widget@0.0.0`", 0),
             (b"`widget@1.2.3-alpha.tld`", 1),
             (b"`@synthetic/widget@1.2.3-alpha.tld`", 1),
-            (b"widget@1.2.3", 1),
-            (b"`widget@v1.2.3`", 1),
-            (b"`widget@01.2.3`", 1),
-            (b"`widget@1.02.3`", 1),
-            (b"`widget@1.2.03`", 1),
+            (b"widget@1.2.3-rc", 1),
+            (b"`widget@v1.2.3-rc`", 1),
+            (b"`widget@01.2.3-rc`", 1),
+            (b"`widget@1.02.3-rc`", 1),
+            (b"`widget@1.2.03-rc`", 1),
             (b"`widget@1.2.3-rc.01`", 1),
-            (b"`widget@1.2.3.4`", 1),
-            (b"`widget@1.2.3+`", 1),
-            (b"`widget@1.2.3-`", 1),
+            (b"`widget@1.2.3.4-rc`", 1),
+            (b"`widget@1.2.3-rc+`", 1),
+            (b"`widget@1.2.3-rc.`", 1),
             (b"`widget@1.2.3-rc..1`", 1),
-            (b"x`widget@1.2.3`", 1),
-            (b"`widget@1.2.3", 1),
-            (b"``widget@1.2.3``", 1),
-            (b"`widget@1.2.3 contact`", 1),
-            (b"`widget@1.2.3\n`", 1),
-            (b"`widget@1.2.3/acme.dev`", 1),
+            (b"x`widget@1.2.3-rc`", 1),
+            (b"`widget@1.2.3-rc", 1),
+            (b"``widget@1.2.3-rc``", 1),
+            (b"`widget@1.2.3-rc contact`", 1),
+            (b"`widget@1.2.3-rc\n`", 1),
+            (b"`widget@1.2.3-rc/acme.dev`", 1),
             (b"user@123.acme.dev", 1),
             (b"a@1.2.3.acme", 1),
             (b"a+b!c#d@acme.dev", 1),
@@ -1867,11 +1889,11 @@ class ArtifactHygieneCliTests(unittest.TestCase):
             (b"`@synthetic/widget@1.2.3`,bob@acme.dev", 1),
             (b"bob@acme.dev `widget@1.2.3` jane@acme.dev", 2),
             (b"`a@1.2.3` `@s/b@2.3.4` bob@acme.dev", 1),
-            (b"`a@1.2.3 bob@acme.dev`", 2),
-            (b"`n@1.2.3+" + b"x" * 504 + b"`", 0),
-            (b"`n@1.2.3+" + b"x" * 505 + b"`", 1),
-            (b"`widget@1.2.3-" + b"0" * 480 + b"`", 1),
-            (b"`widget@1.2.3+build..5`", 1),
+            (b"`a@1.2.3-rc bob@acme.dev`", 2),
+            (b"`n@1.2.3-rc+" + b"x" * 501 + b"`", 0),
+            (b"`n@1.2.3-rc+" + b"x" * 502 + b"`", 1),
+            (b"`widget@1.2.3-rc." + b"0" * 480 + b"`", 1),
+            (b"`widget@1.2.3-rc+build..5`", 1),
             (b"`widget@1.2.3@acme.dev`", 1),
         ]
         for data, expected_count in cases:
@@ -1902,36 +1924,36 @@ class ArtifactHygieneCliTests(unittest.TestCase):
             (b"/npm/pkg@1.2.3-alpha/x.js", 0),
             (b"/npm/pkg@1.2.3-alpha.tld/x.js", 1),
             (b"/npm/@scope/pkg@1.2.3-alpha.tld/x.js", 1),
-            (b"/npm/pkg@01.2.3/x", 1),
+            (b"/npm/pkg@01.2.3-rc/x", 1),
             (b"/npm/pkg@1.2.3-rc.01/x", 1),
-            (b"/npm/pkg@1.2.3.4/x", 1),
-            (b"/npm/pkg@1.2.3+build..5/x", 1),
-            (b"/npm/pkg@1.2.3_/x", 1),
+            (b"/npm/pkg@1.2.3.4-rc/x", 1),
+            (b"/npm/pkg@1.2.3-rc+build..5/x", 1),
+            (b"/npm/pkg@1.2.3-rc_/x", 1),
             (b"/npm/pkg@1.2.3x/x", 1),
-            (b"/npm/pkg@1.2.3./x", 1),
-            (b"/npm/pkg@1.2.3+/x", 1),
-            (b"/npm/pkg@1.2.3-/x", 1),
-            (b"/npm/pkg@v1.2.3/x", 1),
-            (b"/npm/@Scope!/pkg@1.2.3/x", 1),
-            (b"/npm/@/pkg@1.2.3/x", 1),
-            (b"/npm/@s/x/pkg@1.2.3/x", 1),
-            (b"a@b/pkg@1.2.3/x", 1),
-            (b"pkg@1.2.3/x", 1),
-            (b"@scope/pkg@1.2.3/x", 1),
+            (b"/npm/pkg@1.2.3-rc./x", 1),
+            (b"/npm/pkg@1.2.3-rc+/x", 1),
+            (b"/npm/pkg@1.2.3-rc..1/x", 1),
+            (b"/npm/pkg@v1.2.3-rc/x", 1),
+            (b"/npm/@Scope!/pkg@1.2.3-rc/x", 1),
+            (b"/npm/@/pkg@1.2.3-rc/x", 1),
+            (b"/npm/@s/x/pkg@1.2.3-rc/x", 1),
+            (b"a@b/pkg@1.2.3-rc/x", 1),
+            (b"pkg@1.2.3-rc/x", 1),
+            (b"@scope/pkg@1.2.3-rc/x", 1),
             (b"/npm/@scope/pkg@1.2.3@acme.dev", 1),
-            (b"https://cdn.invalid/?next=/@scope/pkg@1.2.3", 1),
-            (b"https://cdn.invalid/#/@scope/pkg@1.2.3", 1),
-            (b"/search?q=/pkg@1.2.3", 1),
-            (b"/search#/pkg@1.2.3", 1),
+            (b"https://cdn.invalid/?next=/@scope/pkg@1.2.3-rc", 1),
+            (b"https://cdn.invalid/#/@scope/pkg@1.2.3-rc", 1),
+            (b"/search?q=/pkg@1.2.3-rc", 1),
+            (b"/search#/pkg@1.2.3-rc", 1),
             (b"/npm/pkg@1.2.3 bob@acme.dev", 1),
             (b"/npm/@scope/pkg@1.2.3/bob@acme.dev", 1),
-            (b"bob@acme.dev/npm/pkg@1.2.3", 2),
+            (b"bob@acme.dev/npm/pkg@1.2.3-rc", 2),
             (b"bob@acme.dev /npm/@scope/pkg@1.2.3 jane@acme.dev", 2),
-            (b"/n@1.2.3+" + b"x" * 504 + b"/x", 0),
-            (b"/n@1.2.3+" + b"x" * 505 + b"/x", 1),
-            (b"/@s/n@1.2.3+" + b"x" * 501 + b"/x", 0),
-            (b"/@s/n@1.2.3+" + b"x" * 502 + b"/x", 1),
-            (b"/" + b"p" * 513 + b"/pkg@1.2.3/x", 1),
+            (b"/n@1.2.3-rc+" + b"x" * 501 + b"/x", 0),
+            (b"/n@1.2.3-rc+" + b"x" * 502 + b"/x", 1),
+            (b"/@s/n@1.2.3-rc+" + b"x" * 498 + b"/x", 0),
+            (b"/@s/n@1.2.3-rc+" + b"x" * 499 + b"/x", 1),
+            (b"/" + b"p" * 513 + b"/pkg@1.2.3-rc/x", 1),
         ]
         for data, expected_count in cases:
             with self.subTest(data=data):
@@ -1948,7 +1970,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
     def test_npm_url_skips_preserve_email_lines_and_deadline(self) -> None:
         helper = load_helper_module()
         detector = next(item for item in helper.DEFAULT_DETECTORS if item.detector == "pii.email")
-        data = b"/npm/a@1.2.3\nbob@acme.dev\n/npm/@s/b@2.3.4\njane@acme.dev\n"
+        data = b"/npm/a@1.2.3-rc\nbob@acme.dev\n/npm/@s/b@2.3.4-rc\njane@acme.dev\n"
         coverage = helper.Coverage("branch-history")
         findings = helper.detect_non_secret(
             data, source="branch-history", path="public/auth.js",
@@ -1958,7 +1980,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         coverage = helper.Coverage("branch-history")
         with mock.patch.object(helper, "monotonic", side_effect=range(100)):
             findings = helper.detect_non_secret(
-                b"/npm/@s/b@2.3.4\n" * 100, source="branch-history", path="public/auth.js",
+                b"/npm/@s/b@2.3.4-rc\n" * 100, source="branch-history", path="public/auth.js",
                 deadline=10, coverage=coverage, detectors=(detector,),
             )
         self.assertEqual(findings, [])
@@ -1970,7 +1992,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         self.repository.commit_all("base")
         self.repository.mark_base()
         path = "public/auth.js"
-        url = "https://cdn.jsdelivr.net/npm/@synthetic/widget@6.32.1/dist/widget.js"
+        url = "https://cdn.jsdelivr.net/npm/@synthetic/widget@6.32.1-rc/dist/widget.js"
         script = 'const source = "' + url + '";\n'
         self.repository.write(path, script)
         self.repository.commit_all("feat: load browser library")
@@ -2006,7 +2028,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
     def test_npm_version_skips_preserve_email_lines_and_deadline(self) -> None:
         helper = load_helper_module()
         detector = next(item for item in helper.DEFAULT_DETECTORS if item.detector == "pii.email")
-        data = b"`a@1.2.3`\nbob@acme.dev\n`@s/b@2.3.4`\njane@acme.dev\n"
+        data = b"`a@1.2.3-rc`\nbob@acme.dev\n`@s/b@2.3.4-rc`\njane@acme.dev\n"
         coverage = helper.Coverage("branch-history")
         findings = helper.detect_non_secret(
             data, source="branch-history", path="notes.md",
@@ -2027,7 +2049,7 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         self.repository.write("README.md", "# Package\n")
         self.repository.commit_all("base")
         self.repository.mark_base()
-        specs = "`@synthetic/widget@0.10.0-local.1` and `widget@3.2.1`\n"
+        specs = "`@synthetic/widget@0.10.0-local` and `widget@3.2.1-rc`\n"
         self.repository.write("README.md", "# Package\n" + specs)
         self.repository.commit_all("docs: record package versions")
         before = self.repository.state()

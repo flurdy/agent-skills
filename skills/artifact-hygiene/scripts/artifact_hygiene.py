@@ -171,7 +171,8 @@ CUSTOM_DETECTORS = (
         pattern=re.compile(
             rb"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
             rb"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-            rb"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+            rb"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+            rb"\.(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
         ),
         canary=b"canary" + b"@example.invalid",
     ),

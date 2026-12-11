@@ -67,6 +67,8 @@ clone-local override. Expected `Co-authored-by:` and `Signed-off-by:` trailers a
 personal-data findings. Bead-reference, personal-data, and AI-attribution detectors scan unpublished history only—commit
 messages and added patch lines—rather than re-reporting content already published on the base branch. Bead references and
 personal-data matches in dependency lockfiles are ignored, as are email addresses under reserved example domains.
+An email match needs a letter in its final domain label, so numeric strings such as screen modes
+(`2560x1440@59.951`) and bare IP hosts are not email addresses.
 Email addresses in the `owner`, `created_by`, and `assignee` fields of Beads `.beads/issues.jsonl`
 records are treated as structural attribution; unrelated fields remain reportable.
 
