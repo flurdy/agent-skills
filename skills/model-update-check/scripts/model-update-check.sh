@@ -8,6 +8,9 @@ readonly MODELS_DEV_URL="${MODELS_DEV_URL:-https://models.dev/api.json}"
 readonly OPENROUTER_MODELS_URL="${OPENROUTER_MODELS_URL:-https://openrouter.ai/api/v1/models}"
 readonly PI_PACKAGE_URL="${PI_PACKAGE_URL:-https://registry.npmjs.org/@earendil-works%2Fpi-coding-agent/latest}"
 readonly PI_BREW_FORMULA="${PI_BREW_FORMULA:-pi-coding-agent}"
+readonly PI_BREW_API_URL="${PI_BREW_API_URL:-https://formulae.brew.sh/api/formula/${PI_BREW_FORMULA}.json}"
+readonly PI_BREW_CORE_TAP="homebrew/core"
+readonly PI_BREW_CORE_REPOSITORY="Homebrew/homebrew-core"
 
 router_config="$DEFAULT_ROUTER_CONFIG"
 consensus_config="$DEFAULT_CONSENSUS_CONFIG"
@@ -117,6 +120,8 @@ live_catalog="$work_dir/models-dev.json"
 openrouter_catalog="$work_dir/openrouter-models.json"
 pi_package="$work_dir/pi-package.json"
 brew_info="$work_dir/brew-info.json"
+brew_api="$work_dir/brew-api.json"
+bump_prs="$work_dir/bump-prs.json"
 
 printf '[]\n' > "$router_entries"
 printf '[]\n' > "$consensus_entries"
@@ -314,6 +319,7 @@ jq '.models' "$work_dir/pi.json" > "$pi_models"
 
 brew_status="missing"
 brew_formula=""
+brew_tap=""
 brew_installed_version=""
 brew_latest_version=""
 brew_update_available=false
@@ -325,6 +331,7 @@ if command -v brew >/dev/null 2>&1; then
     printf '{}\n' > "$brew_info"
   else
     brew_formula="$(jq -r '.formulae[0].name // ""' "$brew_info")"
+    brew_tap="$(jq -r '.formulae[0].tap // ""' "$brew_info")"
     brew_installed_version="$(jq -r '(.formulae[0].installed // [] | map(.version) | last) // ""' "$brew_info")"
     brew_latest_version="$(jq -r '.formulae[0].versions.stable // ""' "$brew_info")"
     if [[ -z "$brew_installed_version" ]]; then
@@ -374,6 +381,31 @@ if [[ "$offline" == false ]]; then
   fi
 fi
 
+# Upstream Homebrew evidence applies only to a homebrew-core installation.
+brew_api_status="skipped"
+brew_public_version=""
+printf '{"status":"skipped","mergeQueue":null,"pullRequests":[]}\n' > "$bump_prs"
+if [[ "$offline" == false ]]; then
+  if [[ "$brew_status" != "ok" || "$brew_tap" != "$PI_BREW_CORE_TAP" ]]; then
+    brew_api_status="not-applicable"
+    printf '{"status":"not-applicable","mergeQueue":null,"pullRequests":[]}\n' > "$bump_prs"
+  else
+    if [[ "$models_dev_status" == "missing-curl" ]]; then
+      brew_api_status="missing-curl"
+    elif curl -q --fail --silent --show-error --location --max-time 15 --max-filesize 1048576 \
+      "$PI_BREW_API_URL" --output "$brew_api" 2>/dev/null &&
+      jq -e '.versions.stable | type == "string"' "$brew_api" >/dev/null 2>&1; then
+      brew_api_status="ok"
+      brew_public_version="$(jq -r '.versions.stable' "$brew_api")"
+    else
+      brew_api_status="error"
+    fi
+    python3 -B "$SCRIPT_DIR/homebrew_bump_prs.py" --formula "$brew_formula" \
+      --repository "$PI_BREW_CORE_REPOSITORY" > "$bump_prs" ||
+      printf '{"status":"error","mergeQueue":null,"pullRequests":[]}\n' > "$bump_prs"
+  fi
+fi
+
 if [[ "$offline" == false && "$claude_docs_status" != "missing-curl" ]]; then
   claude_docs_status="ok"
   if ! curl -q --proto '=https' --fail --silent --show-error --max-time 15 --max-filesize 1048576 \
@@ -404,6 +436,11 @@ jq -n \
   --arg latest_pi_version "$latest_pi_version" \
   --arg brew_status "$brew_status" \
   --arg brew_formula "$brew_formula" \
+  --arg brew_tap "$brew_tap" \
+  --arg brew_api_status "$brew_api_status" \
+  --arg brew_api_url "$PI_BREW_API_URL" \
+  --arg brew_public_version "$brew_public_version" \
+  --slurpfile bump "$bump_prs" \
   --arg brew_installed_version "$brew_installed_version" \
   --arg brew_latest_version "$brew_latest_version" \
   --argjson brew_update_available "$brew_update_available" \
@@ -412,6 +449,9 @@ jq -n \
   --slurpfile openrouter_catalog "$openrouter_catalog" '
   def version_parts:
     split("-")[0] | split(".") | map(tonumber? // 0);
+  def newer($candidate; $current):
+    if $candidate == "" or $current == "" then null
+    else ($candidate | version_parts) > ($current | version_parts) end;
   def recent($models; $count):
     ($models // {}) | to_entries |
     map({
@@ -435,7 +475,12 @@ jq -n \
     .catalogModel | split("/")[0] | ltrimstr("~")) | unique) as $openrouter_namespaces |
   (($pi_version != "" and $latest_pi_version != "") and
     (($latest_pi_version | version_parts) > ($pi_version | version_parts))) as $npm_update_available |
-  (if $brew_status == "ok" then $brew_update_available else $npm_update_available end) as $pi_update_available |
+  (if $brew_status == "ok" then newer($brew_public_version; $brew_installed_version) else null end) as $behind_public |
+  (if $brew_status == "ok" then newer($brew_public_version; $brew_latest_version) else null end) as $local_stale |
+  ($brew_status == "ok" and ($brew_update_available or $behind_public == true)) as $brew_any_update |
+  (if $local_stale == true then $brew_public_version else $brew_latest_version end) as $brew_candidate |
+  (($bump[0].pullRequests // [])[0]) as $latest_bump |
+  (if $brew_status == "ok" then $brew_any_update else $npm_update_available end) as $pi_update_available |
 
   {
     generatedAt: $generated_at,
@@ -452,12 +497,28 @@ jq -n \
         status: $brew_status,
         formula: (if $brew_formula == "" then null else $brew_formula end),
         installedVersion: (if $brew_installed_version == "" then null else $brew_installed_version end),
+        tap: (if $brew_tap == "" then null else $brew_tap end),
         latestVersion: (if $brew_latest_version == "" then null else $brew_latest_version end)
-      }
+      },
+      homebrewFormulaApi: {
+        status: $brew_api_status,
+        url: $brew_api_url,
+        stableVersion: (if $brew_public_version == "" then null else $brew_public_version end)
+      },
+      homebrewPullRequests: $bump[0]
+    },
+    piHomebrew: {
+      installedVersion: (if $brew_installed_version == "" then null else $brew_installed_version end),
+      localStableVersion: (if $brew_latest_version == "" then null else $brew_latest_version end),
+      publicStableVersion: (if $brew_public_version == "" then null else $brew_public_version end),
+      npmLatestVersion: (if $latest_pi_version == "" then null else $latest_pi_version end),
+      behind: (if $brew_status != "ok" then null elif $behind_public != null then $behind_public else $brew_update_available end),
+      localMetadataStale: $local_stale,
+      latestBumpPullRequest: $latest_bump
     },
     piUpdateAvailable: $pi_update_available,
     piNpmUpdateAvailable: $npm_update_available,
-    piHomebrewUpdateAvailable: (if $brew_status == "ok" then $brew_update_available else null end),
+    piHomebrewUpdateAvailable: (if $brew_status == "ok" then $brew_any_update else null end),
     configuredModels: $audited,
     recentByProvider: (reduce $providers[] as $provider ({};
       .[$provider] = recent($live[$provider].models; 8)
@@ -478,12 +539,19 @@ jq -n \
         if $consensus_status != "ok" then
           {severity: "error", kind: "config", source: "second-opinion", message: ("panel config is " + $consensus_status)}
         else empty end,
-        if $brew_status == "ok" and $brew_update_available then
-          {severity: "review", kind: "pi-update", manager: "homebrew", current: $brew_installed_version, candidate: $brew_latest_version, message: "a newer Pi version is available from the installed Homebrew formula"}
+        if $brew_any_update then
+          {severity: "review", kind: "pi-update", manager: "homebrew", current: $brew_installed_version, candidate: $brew_candidate, localMetadataStale: $local_stale,
+           message: (if $local_stale == true then "a newer Pi formula is published upstream; local Homebrew metadata is older and needs brew update before upgrading" else "a newer Pi version is available from the installed Homebrew formula" end)}
         elif $brew_status != "ok" and $npm_update_available then
           {severity: "review", kind: "pi-update", manager: "npm", current: $pi_version, candidate: $latest_pi_version, message: "a newer Pi npm release may contain fresher built-in model metadata"}
         elif $brew_status == "ok" and $npm_update_available then
           {severity: "review", kind: "pi-npm-ahead-of-homebrew", manager: "homebrew", current: $brew_installed_version, candidate: $latest_pi_version, message: "a newer Pi npm release exists, but Homebrew currently reports no formula update"}
+        else empty end,
+        if $latest_bump != null and ($latest_bump.state == "open" or $latest_bump.state == "draft") and
+          newer($latest_bump.version; $brew_installed_version) == true then
+          {severity: "info", kind: "pi-homebrew-bump", manager: "homebrew", current: $brew_installed_version}
+          + ($latest_bump | {number, version, state, url, createdAt, updatedAt, mergeQueue, checks, reviewDecision})
+          + {message: "a Homebrew bump pull request for a newer Pi is not merged yet"}
         else empty end
       ]
     )

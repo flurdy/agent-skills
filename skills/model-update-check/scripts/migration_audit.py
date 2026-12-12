@@ -22,6 +22,7 @@ ALIASES = {"claude": {"opus", "sonnet", "haiku", "fable", "best", "opusplan", "d
 CLI_CATALOG = {"codex": "openai", "claude": "anthropic", "gemini": "google"}
 PI_CATALOG = {"openai-codex": "openai", "google-gemini-cli": "google"}
 EXTENSION_CATALOG = {"pi-claude-cli": "anthropic"}
+HOUSEKEEPING_KINDS = {"spend-policy", "spend-uncovered", "pi-npm-ahead-of-homebrew", "pi-homebrew-bump"}
 
 
 def load_helper(name, path):
@@ -455,7 +456,7 @@ def interaction_plan(sources, leads, recommendations, assessments, candidates, f
     return {"schemaVersion": 1, "primaryAction": action, "opportunities": opportunities,
             "blockingSources": blocking, "unavailableSources": unavailable,
             "startupFindings": [f for f in findings if f["kind"] == "startup"],
-            "housekeeping": [f for f in findings if f["kind"] in {"spend-policy", "spend-uncovered", "pi-npm-ahead-of-homebrew"}]}
+            "housekeeping": [f for f in findings if f["kind"] in HOUSEKEEPING_KINDS]}
 
 
 def spend_change(evidence, spend, policy, now):

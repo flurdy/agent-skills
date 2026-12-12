@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/model-update-check/scripts/model-upda
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.7.1"
+version: "1.8.0"
 author: "flurdy"
 ---
 
@@ -35,15 +35,20 @@ role compatibility. Read [MODEL_ROUTING.md](../../MODEL_ROUTING.md); the tiers a
 ```
 
 Run `scripts/model-update-check.sh` relative to this skill. Requires Bash, Python 3.10+, jq;
-Pi, Claude CLI, curl and Homebrew degrade independently when unavailable. Python uses only the standard
+Pi, Claude CLI, curl, Homebrew and the GitHub CLI (`gh`) degrade independently when unavailable. Python uses only the standard
 library. Read the complete helper output or extract named JSON fields without silently truncating
 sources/candidates. Do not use ad-hoc authenticated model APIs or inspect credential values.
 
 ## Default and offline collection
 
 Default mode fetches bounded, public metadata from models.dev, OpenRouter, npm and the official
-Claude model-configuration documentation, without API keys or curl user configuration. Homebrew is local metadata only, with auto-update disabled.
-Offline skips these network fetches. Both modes use bounded native `pi --offline --list-models`
+Claude model-configuration documentation, without API keys or curl user configuration. Local Homebrew
+metadata is read with auto-update disabled. For a `homebrew/core` Pi installation, hybrid mode also
+fetches the public formula from formulae.brew.sh (15 s/1 MiB) and runs one read-only `gh api graphql`
+search of Homebrew/homebrew-core bump pull requests through the user's existing `gh` login (20 s/1 MiB).
+The helper never reads, prints or stores the token; `gh` missing, unauthenticated (exit 4), timed out
+or failing stays explicit in `sources.homebrewPullRequests.status` and never affects the model review.
+Other taps are `not-applicable`. Offline skips these network fetches. Both modes use bounded native `pi --offline --list-models`
 with executable extension/resource discovery disabled and project trust denied. No forced refresh,
 package update, config edit or inference runs. Native listing uses its existing auth scope, but
 neither this helper nor the agent opens, copies or prints credential values. A missing native
@@ -172,7 +177,16 @@ Inspect `sources` first. Invalid/missing config requires repair. Non-OK catalog 
 existence/availability is unknown for that source; do not turn an outage into `CURRENT` or removal.
 Homebrew is the installed-distribution authority when available. A newer npm release alone is not
 a Homebrew upgrade. Recommend an available Pi distribution update before replacing a model whose
-runtime availability is uncertain; this skill never executes that package update.
+runtime availability is uncertain; this skill never executes that package update, `brew update` or
+any GitHub write.
+
+`piHomebrew` compares installed, local-metadata, public-formula and npm versions. `behind` uses the
+public formula when known, else local `outdated`; `localMetadataStale: true` means the published
+formula is newer than local metadata, so `brew update` must precede an upgrade. `latestBumpPullRequest`
+is the newest homebrew-core PR titled `<formula> <version>`: state (`open`/`draft`/`merged`/`closed`),
+created/updated/closed/merged timestamps, review decision, CI rollup and `mergeQueue.status` —
+`queued` (with state, position, enqueuedAt), `not-queued`, or `not-applicable` for closed PRs or a
+repository without a merge queue. An open PR does not prove when it will merge or bottles publish.
 
 | Evidence | Interpretation |
 |---|---|
@@ -270,7 +284,9 @@ never permission to apply anything. Keep the machine verdict and full source evi
    Never offer an `Apply` option until the full preview has passed and the user has independently
    chosen that action in an authorized terminal.
 5. **Housekeeping:** summarize unrelated spend-reporting gaps and npm/Homebrew differences below
-   the main decision. They must not replace the model-review next step. Broken billing rules still
+   the main decision. For Pi distribution, give one short block from `piHomebrew`: installed versus
+   public formula versus npm, whether Homebrew is behind, and the latest bump PR's number, state,
+   timestamps (UTC) and merge-queue status, or the lookup status when it was not `ok`. They must not replace the model-review next step. Broken billing rules still
    block billing additions, but do not block a read-only model review. Do not open another prompt
    automatically for housekeeping.
 
@@ -313,5 +329,5 @@ make test-model-update-check test-pi-spend
 make clean-code lint-python validate-skills
 ```
 
-Fixtures use synthetic configs and mock Pi, Claude version output, public fetches and Homebrew. No real credentials,
+Fixtures use synthetic configs and mock Pi, Claude version output, public fetches, Homebrew and `gh`. No real credentials,
 provider requests, config application or live refresh are needed for acceptance.

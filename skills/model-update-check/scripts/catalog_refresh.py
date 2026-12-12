@@ -21,7 +21,7 @@ DISCLOSURE = (
 )
 
 
-def run_native(argv, timeout, max_bytes=16 * 1024 * 1024):
+def run_native(argv, timeout, max_bytes=16 * 1024 * 1024, exit_statuses=None):
     try:
         with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               stdin=subprocess.DEVNULL, start_new_session=True) as child:
@@ -57,7 +57,9 @@ def run_native(argv, timeout, max_bytes=16 * 1024 * 1024):
                     pass
                 child.wait()
                 return status, ""
-            return ("failed", "") if child.returncode else ("ok", output.decode("utf-8", errors="replace"))
+            if child.returncode:
+                return (exit_statuses or {}).get(child.returncode, "failed"), ""
+            return "ok", output.decode("utf-8", errors="replace")
     except OSError:
         return "unavailable", ""
 

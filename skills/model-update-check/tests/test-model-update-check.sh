@@ -17,7 +17,8 @@ printf '{}\n' > "$TMP_DIR/home/.pi/agent/auth.json"
 PI_LOG="$TMP_DIR/pi.log"
 CURL_LOG="$TMP_DIR/curl.log"
 BREW_LOG="$TMP_DIR/brew.log"
-export PI_LOG CURL_LOG BREW_LOG
+GH_LOG="$TMP_DIR/gh.log"
+export PI_LOG CURL_LOG BREW_LOG GH_LOG
 
 cat > "$TMP_DIR/bin/pi" <<'FAKE_PI'
 #!/usr/bin/env bash
@@ -69,10 +70,28 @@ printf '%s\n' "$*" >> "$BREW_LOG"
 [[ "$1" == "info" && "$2" == "--json=v2" && "$3" == "pi-coding-agent" ]] || exit 2
 outdated="${BREW_OUTDATED:-true}"
 cat <<JSON
-{"formulae":[{"name":"pi-coding-agent","installed":[{"version":"0.80.0"}],"versions":{"stable":"0.81.0"},"outdated":$outdated}]}
+{"formulae":[{"name":"pi-coding-agent","tap":"${BREW_TAP:-homebrew/core}","installed":[{"version":"0.80.0"}],"versions":{"stable":"0.81.0"},"outdated":$outdated}]}
 JSON
 FAKE_BREW
 chmod +x "$TMP_DIR/bin/brew"
+
+cat > "$TMP_DIR/bin/gh" <<'FAKE_GH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$1 $2" >> "$GH_LOG"
+[[ "$1 $2" == "api graphql" ]] || exit 2
+queued='{"number":42,"title":"pi-coding-agent 0.83.0","url":"https://github.com/Homebrew/homebrew-core/pull/42","state":"OPEN","isDraft":false,"createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-01-03T02:00:00Z","closedAt":null,"mergedAt":null,"reviewDecision":"APPROVED","mergeQueueEntry":{"state":"QUEUED","position":1,"enqueuedAt":"2026-01-03T01:00:00Z"},"commits":{"nodes":[]}}'
+merged='{"number":41,"title":"pi-coding-agent 0.82.0","url":"https://github.com/Homebrew/homebrew-core/pull/41","state":"MERGED","isDraft":false,"createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-02T01:00:00Z","closedAt":"2026-01-02T01:00:00Z","mergedAt":"2026-01-02T01:00:00Z","reviewDecision":"APPROVED","mergeQueueEntry":null,"commits":{"nodes":[]}}'
+case "${GH_CASE:-queued}" in
+  queued) nodes="$queued,$merged" ;;
+  merged) nodes="$merged" ;;
+  none) nodes="" ;;
+  unauthenticated) exit 4 ;;
+  *) exit 1 ;;
+esac
+printf '{"data":{"repository":{"mergeQueue":{"url":"https://example.test/queue"}},"search":{"nodes":[%s]}}}\n' "$nodes"
+FAKE_GH
+chmod +x "$TMP_DIR/bin/gh"
 
 cat > "$TMP_DIR/models-dev.json" <<'JSON'
 {
@@ -178,6 +197,9 @@ DOCS
   https://fixture.test/pi-latest)
     printf '%s\n' '{"version":"0.81.0"}' > "$output"
     ;;
+  https://fixture.test/brew-formula)
+    printf '{"name":"pi-coding-agent","versions":{"stable":"%s"}}\n' "${BREW_PUBLIC_VERSION:-0.82.0}" > "$output"
+    ;;
   *)
     exit 22
     ;;
@@ -252,7 +274,8 @@ RUN_ENV=(env \
   "PI_CODING_AGENT_DIR=$TMP_DIR/home/.pi/agent" \
   "MODELS_DEV_URL=https://fixture.test/models" \
   "OPENROUTER_MODELS_URL=https://fixture.test/openrouter" \
-  "PI_PACKAGE_URL=https://fixture.test/pi-latest")
+  "PI_PACKAGE_URL=https://fixture.test/pi-latest" \
+  "PI_BREW_API_URL=https://fixture.test/brew-formula")
 COMMON_ARGS=(--router-config "$ROUTER_CONFIG" --consensus-config "$CONSENSUS_CONFIG")
 
 result_json="$("${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
@@ -297,15 +320,28 @@ jq -e '
     .catalogModel == "~google/gemini-flash-latest" and
     .piAvailable == true and .liveFound == true and .openRouterFound == true) and
   all(.configuredModels[]; .model != "fable" and .model != "native-default") and
-  any(.findings[]; .kind == "pi-update" and .manager == "homebrew") and
+  any(.findings[]; .kind == "pi-update" and .manager == "homebrew" and
+    .candidate == "0.82.0" and .localMetadataStale == true) and
+  .sources.homebrew.tap == "homebrew/core" and
+  .sources.homebrewFormulaApi == {status: "ok", url: "https://fixture.test/brew-formula", stableVersion: "0.82.0"} and
+  .sources.homebrewPullRequests.status == "ok" and
+  .sources.homebrewPullRequests.mergeQueue == "enabled" and
+  .piHomebrew.installedVersion == "0.80.0" and .piHomebrew.localStableVersion == "0.81.0" and
+  .piHomebrew.publicStableVersion == "0.82.0" and .piHomebrew.npmLatestVersion == "0.81.0" and
+  .piHomebrew.behind == true and .piHomebrew.localMetadataStale == true and
+  (.piHomebrew.latestBumpPullRequest | .number == 42 and .version == "0.83.0" and .state == "open" and
+    .createdAt == "2026-01-03T00:00:00Z" and .updatedAt == "2026-01-03T02:00:00Z" and
+    .mergeQueue == {status: "queued", state: "queued", position: 1, enqueuedAt: "2026-01-03T01:00:00Z"}) and
+  any(.interaction.housekeeping[]; .kind == "pi-homebrew-bump" and .number == 42 and .mergeQueue.position == 1) and
   any(.findings[]; .kind == "pi-unavailable" and .model == "openrouter/x-ai/current-critic") and
   any(.findings[]; .kind == "live-missing" and .model == "openrouter/qwen/current-reasoner") and
   all(.findings[]; .kind != "openrouter-missing" or .model != "openrouter/~google/gemini-flash-latest") and
   (.recentOpenRouterByNamespace.qwen[0].model == "qwen/new-reasoner") and
   (.recentOpenRouterByNamespace | has("google") and (has("~google") | not))
 ' <<< "$result_json" >/dev/null || fail "hybrid audit output was incorrect"
-[[ "$(wc -l < "$CURL_LOG" | tr -d '[:space:]')" -eq 4 ]] || \
-  fail "hybrid mode did not make exactly four public metadata requests"
+[[ "$(wc -l < "$CURL_LOG" | tr -d '[:space:]')" -eq 5 ]] || \
+  fail "hybrid mode did not make exactly five public metadata requests"
+[[ "$(cat "$GH_LOG")" == "api graphql" ]] || fail "hybrid mode did not make exactly one GitHub query"
 jq -e '.sources.claudeClient.installedVersion == "2.1.499" and
   .sources.claudeDocumentation.status == "ok" and
   .claudeDiscovery.inventory.status == "not-assessed" and
@@ -313,15 +349,47 @@ jq -e '.sources.claudeClient.installedVersion == "2.1.499" and
 grep -Fqx -- 'info --json=v2 pi-coding-agent' "$BREW_LOG" || \
   fail "hybrid mode did not inspect Homebrew formula metadata"
 
-result_json="$(BREW_OUTDATED=false "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+# npm released, upstream formula not yet bumped, bump PR waiting in the merge queue.
+result_json="$(BREW_OUTDATED=false BREW_PUBLIC_VERSION=0.80.0 "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
 jq -e '
   .sources.homebrew.status == "ok" and
   .piNpmUpdateAvailable == true and
   .piHomebrewUpdateAvailable == false and
   .piUpdateAvailable == false and
+  .piHomebrew.behind == false and .piHomebrew.localMetadataStale == false and
   any(.findings[]; .kind == "pi-npm-ahead-of-homebrew") and
+  any(.interaction.housekeeping[]; .kind == "pi-homebrew-bump" and .state == "open") and
   all(.findings[]; .kind != "pi-update")
 ' <<< "$result_json" >/dev/null || fail "Homebrew state did not override npm update availability"
+baseline="$(jq -S '{verdict, configuredModels, primaryAction: .interaction.primaryAction}' <<< "$result_json")"
+
+for gh_case in merged none unauthenticated fail; do
+  result_json="$(GH_CASE="$gh_case" BREW_OUTDATED=false BREW_PUBLIC_VERSION=0.80.0 "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+  expected="$gh_case"
+  case "$gh_case" in merged|none) expected=ok ;; fail) expected=error ;; esac
+  jq -e --arg expected "$expected" --arg case "$gh_case" '
+    .sources.homebrewPullRequests.status == $expected and
+    .piHomebrew.behind == false and
+    all(.findings[]; .kind != "pi-homebrew-bump") and
+    (if $case == "merged" then
+      (.piHomebrew.latestBumpPullRequest | .state == "merged" and .mergedAt == "2026-01-02T01:00:00Z" and
+        .mergeQueue.status == "not-applicable")
+    else .piHomebrew.latestBumpPullRequest == null end)
+  ' <<< "$result_json" >/dev/null || fail "bump PR state $gh_case"
+  [[ "$(jq -S '{verdict, configuredModels, primaryAction: .interaction.primaryAction}' <<< "$result_json")" == "$baseline" ]] || \
+    fail "bump PR state $gh_case changed the model review"
+done
+
+: > "$CURL_LOG"
+: > "$GH_LOG"
+result_json="$(BREW_TAP=example/tap "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+jq -e '
+  .sources.homebrewFormulaApi.status == "not-applicable" and
+  .sources.homebrewPullRequests.status == "not-applicable" and
+  .piHomebrew.publicStableVersion == null and .piHomebrew.behind == true
+' <<< "$result_json" >/dev/null || fail "non-core tap was treated as homebrew-core"
+[[ ! -s "$GH_LOG" ]] || fail "non-core tap queried GitHub"
+! grep -q brew-formula "$CURL_LOG" || fail "non-core tap queried the formula API"
 
 CLAUDE_ROUTER="$TMP_DIR/claude-router.json"
 printf '%s\n' '{"tiers":{"standard":{"candidates":[
@@ -329,7 +397,7 @@ printf '%s\n' '{"tiers":{"standard":{"candidates":[
   {"model":"pi-claude-cli/opus","metered":false},
   {"model":"pi-claude-cli/claude-haiku-9-1","metered":false,"enabled":false}
 ]}}}' > "$CLAUDE_ROUTER"
-result_json="$(BREW_OUTDATED=false "${RUN_ENV[@]}" "$HELPER" --router-config "$CLAUDE_ROUTER" --consensus-config "$CONSENSUS_CONFIG")"
+result_json="$(BREW_OUTDATED=false BREW_PUBLIC_VERSION=0.80.0 "${RUN_ENV[@]}" "$HELPER" --router-config "$CLAUDE_ROUTER" --consensus-config "$CONSENSUS_CONFIG")"
 jq -e '
   all(.configuredModels[] | select(.model | startswith("pi-claude-cli/"));
     .piAvailable == null and .piAssessment == "out-of-scope") and
@@ -343,9 +411,12 @@ jq -e '
 
 : > "$CURL_LOG"
 : > "$PI_LOG"
+: > "$GH_LOG"
 result_json="$("${RUN_ENV[@]}" "$HELPER" --offline "${COMMON_ARGS[@]}")"
 jq -e '
   .mode == "offline" and
+  .sources.homebrewFormulaApi.status == "skipped" and
+  .sources.homebrewPullRequests.status == "skipped" and
   .sources.modelsDev.status == "skipped" and
   .sources.openRouter.status == "skipped" and
   .sources.piRelease.status == "skipped" and
@@ -357,6 +428,7 @@ jq -e '
   all(.configuredModels[]; .liveFound == null)
 ' <<< "$result_json" >/dev/null || fail "offline audit output was incorrect"
 [[ ! -s "$CURL_LOG" ]] || fail "offline mode invoked curl"
+[[ ! -s "$GH_LOG" ]] || fail "offline mode invoked gh"
 grep -Fqx -- '--offline --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files --no-approve --list-models' "$PI_LOG" || \
   fail "offline mode did not constrain Pi startup"
 
