@@ -107,6 +107,37 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(plan["files"][0]["sourceSha256"], before[plan["files"][0]["source"]])
         self.assertTrue(all(row["status"] == "pending" for row in plan["files"]))
 
+    def test_apply_preserves_unedited_text_in_mixed_layout(self):
+        source = (b'{\r\n\t"tiers": {"standard":{"candidates":[{ "model": "openai-codex/old", "weight": 3 }]}},'
+                  b'\r\n\t"modelPolicies": {\r\n\t\t"openai-codex/old": { "metered": false }\r\n\t},'
+                  b'\r\n\t"unrelated": [1.00, "openai-codex/old", "\\u0061"]\r\n}')
+        target = self.paths["routerConfig"]
+        target.write_bytes(source)
+        report = copy.deepcopy(self.report)
+        report["sources"]["routerConfig"]["sha256"] = self.sha(target)
+        for change in report["recommendations"][0]["changes"]:
+            if change["source"] == "routerConfig":
+                change["sourceSha256"] = self.sha(target)
+        expected = source.replace(b'"model": "openai-codex/old"', b'"model": "openai-codex/new"').replace(
+            b'{ "metered": false }\r\n\t}', b'{ "metered": false },\r\n\t\t"openai-codex/new": { "metered": false }\r\n\t}')
+        plan = self.plan(report)
+        self.assertEqual(next(f for f in plan["files"] if f["source"] == "routerConfig")["afterSha256"],
+                         hashlib.sha256(expected).hexdigest())
+        outcome = apply.apply_plan(plan, self.backups, allowed=set(self.paths.values()), confirm=lambda _: True,
+                                   validate=lambda _: None)
+        self.assertEqual(outcome["status"], "applied")
+        self.assertEqual(target.read_bytes(), expected)
+
+    def test_appends_preserve_existing_members_and_encoding(self):
+        before = '{"x/y" : [\r\n\t"\\u0061,b]",\r\n\t"other"\r\n], "empty" : {}}'
+        expected = before.replace('"other"', '"other",\r\n\t"new"').replace('{}', '{"~key": true}')
+        changes = [({"operation": "replace", "after": ["a,b]", "other", "new"]}, apply.pointer_parts("/x~1y")),
+                   ({"operation": "add", "after": True}, apply.pointer_parts("/empty/~0key"))]
+        for encoding, bom in (("utf-8", b""), ("utf-8", b"\xef\xbb\xbf"), ("utf-16-be", b"\xfe\xff")):
+            with self.subTest(encoding=encoding, bom=bom):
+                self.assertEqual(apply.render_changes(bom + before.encode(encoding), changes, json.loads(expected)),
+                                 bom + expected.encode(encoding))
+
     def test_startup_sources_never_expand_applier_authority(self):
         report = copy.deepcopy(self.report)
         startup = self.root / "settings.json"

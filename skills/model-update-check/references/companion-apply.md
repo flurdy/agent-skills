@@ -73,8 +73,9 @@ and does not add duplicate spend intervals. A changed unrelated field with pendi
 refuses the stale report; with already-present selected edits it writes nothing and labels
 unrelated-content verification unknown. Create a fresh audit/preview for any further changes.
 
-Parsed JSON is serialized with two-space indentation and a trailing newline on changed files.
-Unrelated **values and key order** are preserved, but whitespace may normalize. The preview
+The companion replaces the selected string or inserts a new member without reformatting the
+rest of the file. Existing line endings, whitespace, key order and escapes stay intact.
+Before approval it checks that the rendered bytes parse to exactly the proposed configuration. The preview
 shows the exact changed pointers and both whole-file SHA-256 values; it deliberately does not
 print all unchanged private config fields. Only change records in the audit may be displayed.
 

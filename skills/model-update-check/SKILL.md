@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/model-update-check/scripts/model-upda
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.9.0"
+version: "1.9.1"
 author: "flurdy"
 ---
 

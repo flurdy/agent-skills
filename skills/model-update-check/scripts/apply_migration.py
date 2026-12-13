@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import copy
 import hashlib
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -204,6 +206,95 @@ def apply_change(document, change, parts):
         raise Refused("unsupported operation")
 
 
+_SPACE = re.compile(r"[ \t\r\n]*")
+_DECODER = json.JSONDecoder()
+
+
+def members(text, start):
+    """Yield direct members of an already validated JSON container, keeping source offsets."""
+    obj = text[start] == "{"
+    pos = start + 1
+    index = 0
+    while True:
+        first = _SPACE.match(text, pos).end()
+        if text[first] in "]}":
+            return
+        value = first
+        key = str(index)
+        colon = ""
+        if obj:
+            key, key_end = _DECODER.raw_decode(text, first)
+            separator = _SPACE.match(text, key_end).end()
+            value = _SPACE.match(text, separator + 1).end()
+            colon = text[key_end:value]
+        _, end = _DECODER.raw_decode(text, value)
+        yield key, text[pos:first], colon, value, end
+        comma = _SPACE.match(text, end).end()
+        if text[comma] != ",":
+            return
+        pos = comma + 1
+        index += 1
+
+
+def member_span(text, parent, key):
+    for name, _, _, start, end in members(text, parent):
+        if name == key:
+            return start, end
+    raise Refused("approved JSON pointer not found while preserving layout")
+
+
+def insert_member(text, parent, key, item):
+    # Reuse the last sibling's whitespace (including CRLF/tabs) and key separator.
+    last = None
+    for member in members(text, parent):
+        last = member
+    rendered = json.dumps(item, ensure_ascii=True, allow_nan=False)
+    if last is None:
+        pos = parent + 1
+        gap = text[pos:_SPACE.match(text, pos).end()]
+        prefix, colon = gap, ": "
+    else:
+        _, gap, colon, sibling, pos = last
+        prefix = "," + gap
+        if isinstance(item, dict) and text.startswith("{ ", sibling) and text[pos-2:pos] == " }":
+            rendered = "{ " + rendered[1:-1] + " }"
+    if key is not None:
+        rendered = json.dumps(key) + colon + rendered
+    return text[:pos] + prefix + rendered + text[pos:]
+
+
+def render_changes(original, changes, proposed):
+    # detect_encoding returns endian-neutral names for BOM-marked UTF-16/32.
+    # Keep the original BOM and byte order, even on a host with different endianness.
+    encoding = json.detect_encoding(original)
+    bom = b""
+    for prefix, codec in ((codecs.BOM_UTF32_BE, "utf-32-be"), (codecs.BOM_UTF32_LE, "utf-32-le"),
+                          (codecs.BOM_UTF16_BE, "utf-16-be"), (codecs.BOM_UTF16_LE, "utf-16-le"),
+                          (codecs.BOM_UTF8, "utf-8")):
+        if original.startswith(prefix):
+            bom, encoding = prefix, codec
+            break
+    text = original[len(bom):].decode(encoding)
+    for change, parts in changes:
+        parent = _SPACE.match(text).end()
+        for part in parts[:-1]:
+            parent, _ = member_span(text, parent, part)
+        after = change["after"]
+        if change["operation"] == "add":
+            text = insert_member(text, parent, parts[-1], after)
+        else:
+            start, end = member_span(text, parent, parts[-1])
+            if isinstance(after, list):
+                # The allowlist and billing validators accept only single-element appends.
+                text = insert_member(text, start, None, after[-1])
+            else:
+                text = text[:start] + json.dumps(after) + text[end:]
+    result = bom + text.encode(encoding)
+    if canonical(strict_load(result)) != canonical(proposed):
+        raise Refused("formatted JSON differs from the approved changes")
+    return result
+
+
 def validate_billing(previous, proposed, now):
     if SPEND.parse_billing_policy(proposed).status != "complete":
         raise Refused("pi-spend owner rejected proposed billing intervals")
@@ -327,9 +418,7 @@ def prepare(raw, selection, *, now=None, validate=owner_validate):
             proposed = original
             status = "unchanged"
         # Structural identity is guaranteed by applying only the selected pointers to a deep copy.
-        after_bytes = (json.dumps(proposed, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
-        if status in {"already-applied", "unchanged"}:
-            after_bytes = original_bytes
+        after_bytes = render_changes(original_bytes, changes, proposed) if status == "pending" else original_bytes
         mode = stat.S_IMODE(resolved.stat().st_mode)
         files.append({"source": source, "config": str(name), "realPath": str(resolved),
                       "sourceSha256": meta["sha256"], "currentSha256": digest(original_bytes),
