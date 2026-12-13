@@ -49,7 +49,7 @@ class ApplyTests(unittest.TestCase):
         start = (self.now + timedelta(days=1)).isoformat().replace("+00:00", "Z")
         changes = [
             self.change("routerConfig", "/tiers/standard/candidates/0/model", "replace", "openai-codex/old", "openai-codex/new"),
-            self.change("routerConfig", "/modelPolicies/openai-codex~1new", "add", None, {"metered": False, "consent": "ask"}, True),
+            self.change("routerConfig", "/modelPolicies/openai-codex~1new", "add", None, {"metered": False}, True),
             self.change("consensusConfig", "/profiles/premium/routes/0/model", "replace", "old", "new"),
             self.change("consensusConfig", "/subscriptionRoutes/codex", "replace", ["old"], ["old", "new"], True),
             self.change("billingPolicy", "/models/openai-codex~1new", "add", None, [
@@ -72,7 +72,7 @@ class ApplyTests(unittest.TestCase):
                                             "status": "optional-upgrade", "unresolved": [],
                                             "evidenceTrust": "reviewed-input-not-independently-verified",
                                             "evidence": evidence("openai-codex/old", "openai-codex/new",
-                                                routerPolicy={"metered": False, "consent": "ask", "evidence": "Owner approved exact policy"},
+                                                routerPolicy={"metered": False, "evidence": "Owner approved exact policy"},
                                                 billing={"billing": "subscription", "effectiveFrom": start, "evidence": "Owner approved start"}),
                                             "changes": [changes[0], changes[1], changes[4]]},
                                            {"from": "local/codex/old", "to": "local/codex/new",
@@ -281,6 +281,47 @@ class ApplyTests(unittest.TestCase):
         self.assertIn('"status": "applied"', output.getvalue())
         self.assertIn('"audit"', output.getvalue())
         self.assertIn('"billingPolicy": "complete"', output.getvalue())
+
+    def run_approved(self, *extra, report=None):
+        report_bytes = self.report_bytes if report is None else report
+        argv = [sys.executable, "-B", str(SCRIPT), "--report", "-", "--select", "1", "--select", "2",
+                "--apply", "--backup-root", str(self.backups), *extra]
+        for path in self.paths.values():
+            argv.extend(["--allow-target", str(path)])
+        with patch.dict(os.environ, {"HOME": str(self.root), "PI_CODING_AGENT_DIR": str(self.root / "empty-agent")}):
+            return subprocess.run(argv, input=report_bytes, capture_output=True, timeout=120)
+
+    def test_native_approval_applies_without_a_terminal(self):
+        digest = self.plan()["digest"]
+        result = self.run_approved("--approve", digest, "--approve-consent", digest)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(b'"status": "applied"', result.stdout)
+        applied = json.loads(self.paths["routerConfig"].read_text())
+        self.assertEqual(applied["modelPolicies"]["openai-codex/new"], {"metered": False})
+        self.assertEqual(applied["tiers"]["standard"]["candidates"][0]["model"], "openai-codex/new")
+
+    def test_digest_survives_a_regenerated_report_but_not_changed_targets(self):
+        regenerated = dict(self.report, generatedAt="2030-01-01T00:00:00Z")
+        self.assertEqual(self.plan()["digest"], self.plan(regenerated)["digest"])
+
+    def test_wrong_or_missing_native_approval_never_writes(self):
+        digest = self.plan()["digest"]
+        before = {key: self.sha(path) for key, path in self.paths.items()}
+        for extra in (("--approve", "0" * 64, "--approve-consent", digest),
+                      ("--approve", digest),
+                      ("--approve", digest, "--approve-consent", "0" * 64)):
+            result = self.run_approved(*extra)
+            self.assertEqual(result.returncode, 2, extra)
+            self.assertIn(b"approval declined", result.stdout)
+        self.assertEqual(before, {key: self.sha(path) for key, path in self.paths.items()})
+
+    def test_unmetered_policy_must_not_carry_consent(self):
+        report = json.loads(self.report_bytes)
+        report["recommendations"][0]["evidence"]["routerPolicy"]["consent"] = "ask"
+        with self.assertRaises(apply.Refused):
+            self.plan(report)
+        self.assertTrue(apply.AUDIT.valid_router_policy({"metered": True, "consent": "ask", "evidence": "e"}))
+        self.assertFalse(apply.AUDIT.valid_router_policy({"metered": True, "evidence": "e"}))
 
     def test_symlink_preserved_and_changed_link_target_refused(self):
         target = self.paths["routerConfig"]

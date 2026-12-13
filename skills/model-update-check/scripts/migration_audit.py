@@ -336,6 +336,15 @@ def valid_citation(citation):
         return False
 
 
+def valid_router_policy(policy):
+    """`consent` exists only for a metered route; an unmetered one needs none."""
+    if not isinstance(policy, dict) or type(policy.get("metered")) is not bool or not text(policy.get("evidence")):
+        return False
+    if policy["metered"]:
+        return set(policy) == {"metered", "consent", "evidence"} and policy["consent"] in {"ask", "allow"}
+    return set(policy) == {"metered", "evidence"}
+
+
 def validate_evidence(payload, now):
     if set(payload) != {"schemaVersion", "recommendations"} or type(payload["schemaVersion"]) is not int or payload["schemaVersion"] != 1:
         return False
@@ -371,8 +380,7 @@ def validate_evidence(payload, now):
             if not isinstance(billing["billing"], str) or billing["billing"] not in {"metered", "subscription"} or SPEND.parse_utc_timestamp(billing["effectiveFrom"]) is None or not text(billing["evidence"]):
                 return False
         policy = item.get("routerPolicy")
-        if "routerPolicy" in item and (not isinstance(policy, dict) or set(policy) != {"metered", "consent", "evidence"}
-                                   or type(policy["metered"]) is not bool or not isinstance(policy["consent"], str) or policy["consent"] not in {"ask", "allow"} or not text(policy["evidence"])):
+        if "routerPolicy" in item and not valid_router_policy(policy):
             return False
     return True
 
@@ -493,12 +501,28 @@ def router_policy_preview(item, router):
     requested = item.get("routerPolicy")
     if requested is None:
         return ([], ["New exact router policy needs an explicit billing/consent decision; not copied from the old model."]) if previous is None else ([], [])
-    after = {k: requested[k] for k in ("metered", "consent")}
+    after = {k: requested[k] for k in ("metered", "consent") if k in requested}
     if previous is not None:
         return ([], ["Candidate already has a different router policy; resolve separately, never overwrite consent."]) if any(previous.get(k) != v for k, v in after.items()) else ([], [])
     path = pointer("modelPolicies", item["to"]) if "modelPolicies" in router else pointer("modelPolicies")
     value = after if "modelPolicies" in router else {item["to"]: after}
     return [change("routerConfig", path, None, value, consent=True, operation="add")], []
+
+
+def spend_decision(item, spend, policy, now):
+    """Always-visible pi-spend decision; the predecessor's class is a suggestion, never a proposal."""
+    if item["to"].startswith("local/"):
+        return {"status": "not-applicable", "reason": "cli-not-pi",
+                "note": "Local CLI route: pi-spend classifies Pi routes only, so no spend rule applies."}
+    target = spend_coverage(item["to"], policy, now, spend, policy.status)
+    if target["reason"] == "covered":
+        return {"status": "covered", "model": item["to"], "billing": target["billing"],
+                "note": "An exact-model spend rule already classifies this model; nothing to add."}
+    suggestion = spend_coverage(item["from"], policy, now, spend, policy.status)
+    return {"status": "decision-needed", "model": item["to"], "reason": target["reason"],
+            "suggestedBilling": suggestion["billing"] if suggestion["reason"] == "covered" else None,
+            "suggestionBasis": item["from"], "billing": None, "effectiveFrom": None,
+            "note": "Confirm exact billing class and effectiveFrom for this model; the predecessor's class is only a suggestion."}
 
 
 def previews(evidence, rows, router, panel, spend, policy, catalogs, sources, now):
@@ -545,7 +569,8 @@ def previews(evidence, rows, router, panel, spend, policy, catalogs, sources, no
         result.append({"from": item["from"], "to": item["to"], "evidence": item,
                        "evidenceTrust": "reviewed-input-not-independently-verified",
                        "status": "incomplete" if unresolved else "optional-upgrade",
-                       "availability": facts, "changes": changes, "unresolved": unresolved})
+                       "availability": facts, "spendDecision": spend_decision(item, spend, policy, now),
+                       "changes": changes, "unresolved": unresolved})
     return result
 
 

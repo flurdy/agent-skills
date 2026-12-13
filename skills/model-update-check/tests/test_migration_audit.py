@@ -57,7 +57,7 @@ class AuditTests(unittest.TestCase):
         return {"schemaVersion": 1, "recommendations": [{"from": before, "to": after, "checkedAt": "2026-01-09T00:00:00Z",
             "citations": [{"url": "https://vendor.example/release", "quote": "Explicit successor suitable for this role."}],
             "compatibility": {key: f"Reviewed {key} evidence" for key in AUDIT.COMPATIBILITY},
-            "routerPolicy": {"metered": False, "consent": "ask", "evidence": "Confirmed subscription routing"},
+            "routerPolicy": {"metered": False, "evidence": "Confirmed subscription routing"},
             "billing": {"billing": "subscription", "effectiveFrom": "2026-01-11T00:00:00Z", "evidence": "Confirmed activation date"}}]}
 
     def audit(self, evidence=None, claude_result=None):
@@ -339,6 +339,36 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(proposal["changes"]), 2)
         self.assertEqual(len(proposal["unresolved"]), 2)
 
+    def test_pi_route_always_lists_the_spend_decision_with_a_suggestion_only(self):
+        evidence = self.evidence()
+        del evidence["recommendations"][0]["billing"]
+        proposal = self.audit(evidence)["recommendations"][0]
+        decision = proposal["spendDecision"]
+        self.assertEqual(decision["status"], "decision-needed")
+        self.assertEqual(decision["model"], NEW)
+        self.assertEqual(decision["suggestedBilling"], "subscription")
+        self.assertIsNone(decision["billing"])
+        self.assertIsNone(decision["effectiveFrom"])
+        self.assertFalse(any(c["source"] == "billingPolicy" for c in proposal["changes"]))
+
+    def test_blocked_pi_route_still_lists_the_spend_decision(self):
+        self.pi.discard(NEW)
+        proposal = self.audit(self.evidence())["recommendations"][0]
+        self.assertTrue(any("runtime route" in reason for reason in proposal["unresolved"]))
+        self.assertEqual(proposal["spendDecision"]["status"], "decision-needed")
+
+    def test_covered_and_local_routes_state_their_spend_status(self):
+        self.spend["models"][NEW] = [{"billing": "subscription", "effectiveFrom": "2026-01-01T00:00:00Z", "effectiveUntil": None}]
+        self.assertEqual(self.audit(self.evidence())["recommendations"][0]["spendDecision"]["status"], "covered")
+        local = self.evidence("local/codex/example-sol-1", "local/codex/example-sol-2")
+        decision = self.audit(local)["recommendations"][0]["spendDecision"]
+        self.assertEqual((decision["status"], decision["reason"]), ("not-applicable", "cli-not-pi"))
+
+    def test_unmetered_router_policy_is_proposed_without_consent(self):
+        proposal = self.audit(self.evidence())["recommendations"][0]
+        policy = next(c for c in proposal["changes"] if "modelPolicies" in c["path"])
+        self.assertEqual(policy["after"], {"metered": False})
+
     def test_local_pin_and_allowlist_need_native_evidence(self):
         evidence = self.evidence("local/codex/example-sol-1", "local/codex/example-sol-2")
         self.assertEqual(self.audit(evidence)["recommendations"][0]["changes"], [])
@@ -512,7 +542,9 @@ class AuditTests(unittest.TestCase):
         self.assertIn("Do not ask the user to author JSON", skill)
         self.assertIn("--evidence -", skill)
         self.assertIn("not application", skill)
-        self.assertIn("Never offer an `Apply` option until the full preview has passed", skill)
+        self.assertIn("Offer `/model-update-check apply` only once the\n   full preview is complete", skill)
+        self.assertIn("ask a **second, separate** question", skill)
+        self.assertIn("must not pass\n`--approve` without a fresh answer", skill)
         self.assertIn("Never say an absent rule expired", skill)
 
     def test_broken_core_config_is_not_hidden_behind_review_prompt(self):

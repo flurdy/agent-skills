@@ -169,7 +169,8 @@ def validate_change_evidence(recommendation, change, parts):
             raise Refused("billing change must append only the one reviewed interval")
     elif source == "routerConfig" and parts[0] == "modelPolicies":
         policy = evidence.get("routerPolicy")
-        expected = {key: policy[key] for key in ("metered", "consent")} if isinstance(policy, dict) else None
+        expected = ({key: policy[key] for key in ("metered", "consent") if key in policy}
+                    if AUDIT.valid_router_policy(policy) else None)
         after = change["after"] if len(parts) == 2 else change["after"].get(new)
         if (expected is None or after != expected or (len(parts) == 2 and parts[1] != new) or
                 (len(parts) == 1 and change["after"] != {new: expected}) or not change["consentSensitive"]):
@@ -336,7 +337,9 @@ def prepare(raw, selection, *, now=None, validate=owner_validate):
                       "unrelatedUnchanged": None if status == "already-applied" else True, "mode": mode,
                       "changes": [change for change, _ in changes], "_afterBytes": after_bytes})
     validate(files)
-    record = {"reportSha256": digest(raw), "selected": selected,
+    # The digest binds the exact changes and source digests, not the report bytes, so a regenerated
+    # audit of the same reviewed change keeps the digest the user approved.
+    record = {"selected": selected,
               "files": [{key: row[key] for key in ("source", "config", "realPath", "sourceSha256", "currentSha256", "afterSha256", "status", "changes")}
                         for row in files]}
     return {"digest": digest(canonical(record)), "reportSha256": digest(raw), "selected": selected,
@@ -467,19 +470,26 @@ def main():
     parser.add_argument("--select", type=int, action="append", required=True, help="1-based recommendation index")
     parser.add_argument("--apply", action="store_true", help="attended application; never implied by a preview")
     parser.add_argument("--allow-target", action="append", default=[], help="exact canonical path with separate file authority")
+    parser.add_argument("--approve", metavar="DIGEST", help="plan digest approved through a native confirmation outside the terminal")
+    parser.add_argument("--approve-consent", metavar="DIGEST", help="separately approved digest for allowlist/policy changes")
     parser.add_argument("--backup-root", default=str(Path.home() / ".local/state/model-update-check/backups"))
     args = parser.parse_args()
     try:
-        if args.report == "-" and args.apply:
-            raise Refused("attended apply requires a report file; stdin is reserved for approval")
+        if args.report == "-" and args.apply and not args.approve:
+            raise Refused("terminal apply requires a report file; stdin is reserved for approval")
         raw = sys.stdin.buffer.read(MAX_REPORT + 1) if args.report == "-" else read_file(Path(args.report), MAX_REPORT)
         plan = prepare(raw, args.select)
         print(json.dumps(visible(plan), indent=2))
         if not args.apply:
             return 0
-        if not sys.stdin.isatty() or not sys.stdout.isatty():
-            raise Refused("apply requires an interactive terminal; no --yes or noninteractive bypass")
+        approved = args.approve is not None
+        if not approved and (not sys.stdin.isatty() or not sys.stdout.isatty()):
+            raise Refused("apply requires an interactive terminal or a digest approved with --approve; no --yes bypass")
         def confirm(bound):
+            if approved:
+                # Each digest must come from its own native confirmation of this exact preview.
+                return (args.approve == bound["digest"] and
+                        (not bound["consentSensitive"] or args.approve_consent == bound["digest"]))
             if input("Type the complete preview digest to approve these exact files and changes: ").strip() != bound["digest"]:
                 return False
             if bound["consentSensitive"] and input("Type CONSENT followed by the same digest for allowlist/policy changes: ").strip() != "CONSENT " + bound["digest"]:

@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/model-update-check/scripts/model-upda
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.8.0"
+version: "1.9.0"
 author: "flurdy"
 ---
 
@@ -20,8 +20,7 @@ Audit model configuration and propose coordinated migrations without changing it
   aliases/defaults and consent-sensitive `subscriptionRoutes`;
 - `~/.pi/agent/pi-spend-billing-policy.json`: exact, effective-dated billing coverage.
 
-This skill owns discovery, assessment and preview—not configuration application, model switching,
-package upgrades, authentication repair or inference. A newer date or similar name never proves
+This skill owns discovery, assessment and preview; configuration application happens only through the separately approved `apply` workflow below. It never switches models, upgrades packages, repairs authentication or runs inference. A newer date or similar name never proves
 role compatibility. Read [MODEL_ROUTING.md](../../MODEL_ROUTING.md); the tiers are `economy`,
 `standard`, `premium`, with effort independent of capability.
 
@@ -32,6 +31,7 @@ role compatibility. Read [MODEL_ROUTING.md](../../MODEL_ROUTING.md); the tiers a
 /model-update-check --offline
 /model-update-check --evidence /absolute/reviewed-evidence.json
 /model-update-check --refresh-models
+/model-update-check apply
 ```
 
 Run `scripts/model-update-check.sh` relative to this skill. Requires Bash, Python 3.10+, jq;
@@ -248,14 +248,33 @@ Spend additions require explicit exact-model billing and effective-start evidenc
 are never rewritten; no aliases, automatic backfills or retroactive reclassification. Missing evidence
 stays unknown, not subscription/free. Coverage is evaluated at the audit time, not inferred for history.
 
-The [attended companion](references/companion-apply.md) is now available for **complete, reviewed**
-recommendations. The audit remains read-only. Offer its preview only after the user selects changes;
-never automatically invoke its `--apply` mode or infer application authority from audit, refresh,
-review consent, a bead, or a lease. It requires a private saved report, exact per-file authority,
-interactive current-run digest approval, separate consent-sensitive approval, private backups and
-owner validation. Normal Pi Bash is noninteractive and cannot grant target-file authority by
-passing flags. Do not run it against live user configs during an audit. Incomplete proposals and
-unknown billing decisions remain incomplete; the companion cannot fill them in.
+The [attended companion](references/companion-apply.md) applies **complete, reviewed**
+recommendations. The audit itself stays read-only; never infer application authority from audit,
+refresh, review consent, a bead or a lease.
+
+## `/model-update-check apply`
+
+Run it after **Review and preview** produced a complete recommendation; it makes the changes
+without terminal copy-paste. If no reviewed recommendation exists in this session, do the review
+first. Never offer it for an incomplete proposal.
+
+1. Rebuild the reviewed evidence and pipe it through the audit into a preview:
+   `evidence | model-update-check.sh --evidence - | apply_migration.py --report - --select N`.
+   The reported `digest` binds the exact per-file changes and source digests (not the report bytes),
+   so a regenerated audit of the same change keeps it.
+2. Show the exact before/after for every file, the spend decision and the digest, then ask with
+   `ask_user_question` (Apply these exact changes / Leave unchanged). This answer is the approval.
+3. If `consentSensitive` is true, ask a **second, separate** question for the allowlist/router-policy
+   changes. Never fold it into the first.
+4. Apply with the same pipeline plus `--apply --approve <digest>` (add `--approve-consent <digest>`
+   only after step 3) and one `--allow-target <canonical path>` per pending file. A digest mismatch,
+   missing consent, stale source digest or failed owner validation writes nothing.
+5. Report the per-file result, the private backup paths and the post-write audit. There is no
+   automatic rollback; do not hand-edit targets as a fallback, which loses backups and verification.
+
+Preview and apply never run in the same step as the approval question. The agent must not pass
+`--approve` without a fresh answer to this exact digest; an earlier approval, bead or lease is not
+one. The script is not scoped by Pi's guard, so the user's answer is the only authority.
 
 ## Review-first report and interaction
 
@@ -279,10 +298,11 @@ never permission to apply anything. Keep the machine verdict and full source evi
 4. **On acceptance:** research and prepare validated stdin evidence as above, then show exact
    before/after changes for every affected config location. Separate unresolved billing-start,
    consent and allowlist choices from ordinary model-pin changes. Keep old policy/history intact.
-   The companion can preview only complete, reviewed changes. Its interactive apply path requires
-   a new exact-change and target-file authorization; **Review and preview** is not approval to apply.
-   Never offer an `Apply` option until the full preview has passed and the user has independently
-   chosen that action in an authorized terminal.
+   **Review and preview** is not approval to apply. Offer `/model-update-check apply` only once the
+   full preview is complete; then follow that section's separate confirmations.
+   For a Pi-route candidate always show `spendDecision` (even when availability blocks the proposal):
+   exact model, the predecessor's class as a suggestion only, and effectiveFrom left for the user.
+   A local CLI route states `cli-not-pi`: no spend rule applies.
 5. **Housekeeping:** summarize unrelated spend-reporting gaps and npm/Homebrew differences below
    the main decision. For Pi distribution, give one short block from `piHomebrew`: installed versus
    public formula versus npm, whether Homebrew is behind, and the latest bump PR's number, state,

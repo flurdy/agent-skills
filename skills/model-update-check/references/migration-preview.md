@@ -23,7 +23,7 @@ UTF-8 JSON, maximum 64 KiB, strict duplicate-key/constant handling. Top-level ke
 | `citations` | 1–4 `{url, quote}` records; HTTPS without credentials, default/443 port; quote ≤2,000 characters |
 | `compatibility` | Non-empty ≤2,000-character assessment for each of `role`, `stability`, `reasoning`, `modalities`, `limits`, `pricing`, `billingRoute` |
 | `nativeAvailability` | Optional ≤2,000-character reviewed exact CLI-resolution evidence; required for local CLI proposals |
-| `routerPolicy` | Optional `{metered: boolean, consent: "ask" or "allow", evidence: string}`; explicit proposed policy, never inherited from `from` |
+| `routerPolicy` | Optional `{metered, evidence}` for an unmetered route, or `{metered: true, consent: "ask" or "allow", evidence}` for a metered one. `consent` is rejected on an unmetered route; explicit proposed policy, never inherited from `from` |
 | `billing` | Optional `{billing: "metered" or "subscription", effectiveFrom: UTC timestamp, evidence: string}`; exact-model interval evidence, not launch consent |
 
 Unknown keys, wrong types, stale/future evidence, cross-route pairs and duplicates are rejected.
@@ -99,6 +99,10 @@ Existing source-health, configured-model, recent-list and finding fields remain.
   evidence means a compatibility review, not a name/date-based automatic recommendation.
 - `recommendations`: reviewed pairs, candidate availability, optional-upgrade versus incomplete,
   exact `changes`, and `unresolved` prerequisites.
+- `spendDecision`: always present per recommendation. Pi route: `covered` (an exact rule exists) or
+  `decision-needed` with `suggestedBilling` taken from the predecessor as a suggestion only and
+  `billing`/`effectiveFrom` null for the user to decide, even when other prerequisites block the
+  proposal. Local CLI route: `not-applicable` with reason `cli-not-pi`.
 - `changes`: source/config path, source digest, JSON pointer, `operation`, `before`, `after`,
   `consentSensitive`, and `authorization: "separate-current-run-required"`. These are advisory
   before/after records, **not executable JSON Patch**. Applying several selected proposals requires

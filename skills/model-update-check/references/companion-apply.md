@@ -32,8 +32,8 @@ complete recommendation to select. The script contains no shared model IDs or bi
    no `--yes`, environment override, inference call or model/catalog/package update. An audit,
    bead claim, router lease, approval to refresh or previously entered digest is not file authority.
    A Pi agent must additionally have the native file grants/leases for **each** target; passing
-   `--allow-target` cannot grant them. Do not route an attended `--apply` through a noninteractive
-   Bash tool or attempt to emulate the TTY.
+   `--allow-target` cannot grant them. Do not emulate the TTY from a noninteractive
+   Bash tool; an agent session uses the native-approval path below instead.
 
 The script accepts only router tier model replacements and exact policy additions, panel model
 replacements/allowlist additions, and effective-dated billing policy additions/replacements already
@@ -44,6 +44,15 @@ It imports the pi-spend owner's strict validator and uses the existing offline a
 validate staged router/panel JSON before writing. The helper may read native Pi auth state to list
 available models; no credentials are inspected or printed by this companion. Synthetic fixtures
 run with an isolated HOME and never exercise real targets.
+
+## Agent-session apply (no terminal)
+
+`/model-update-check apply` uses `--report -` with `--apply --approve <digest>` and, for
+consent-sensitive changes, a separately obtained `--approve-consent <digest>`. Each digest must come
+from its own native confirmation of the exact preview (the plan digest binds per-file changes and
+source digests, not the report bytes). Digest mismatch, missing consent or a changed source writes
+nothing. The terminal prompts remain for attended shells; the backups, per-file atomic replace,
+owner validation, post-write offline audit and no-rollback rules are identical.
 
 ## Backups, failure and activation
 
