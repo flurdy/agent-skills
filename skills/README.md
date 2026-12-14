@@ -82,7 +82,7 @@ under a second topic with the same description. Rows are alphabetical within eac
 | setup-multirepo-git | Multi-repo git workflow rules and setup with mgit wrapper |
 | stack-branch | Create a new branch stacked on another PR |
 | start-ticket | Initialize work on a Jira ticket with a conventionally-named branch |
-| workspace-sync | Attended Git and Beads synchronization (`both`) or sync followed by local apply (`refresh`), using reviewed workspace targets and separate fresh approvals |
+| workspace-sync | Attended Git and Beads synchronization (`both`) or sync followed by local apply (`refresh`), using reviewed workspace targets and separate fresh approvals; diverged checkouts get a separately approved local rebase |
 
 ## Pull requests
 

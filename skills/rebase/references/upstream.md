@@ -1,9 +1,13 @@
 # Explicit trunk-upstream integration
 
-This path is entered **only** by `/rebase upstream`. It integrates a freshly observed
+This path is entered **only** by `/rebase upstream` or the one caller named below. It integrates a freshly observed
 upstream tip into local `main` or `master`; it does not rebase or replace remote trunk
 history. It never enters feature-mode target inference, force-push, or PR retargeting.
 Do not infer it from a refusal by `rebase-range.sh`.
+
+One other caller follows this reference: [workspace-sync](../../workspace-sync/SKILL.md)'s
+per-checkout step for a diverged registered checkout. Its two substitutions are marked in
+sections 2 and 6; everything else applies unchanged, one checkout at a time.
 
 ## Boundary and requirements
 
@@ -76,6 +80,10 @@ A helper cannot attest that a fetch ran or that the server has stayed unchanged.
 Freshness means the tracking tip observed after the caller's successful fetch, not
 proof of the server's present state. Do not manufacture fetch evidence or treat a
 caller-supplied record, reflog message, or timestamp as authorization.
+
+**Workspace-sync entry:** the workspace's own approved `make sync-check`, observed to
+succeed after the inspection in section 1, is this fetch. Do not run `fetch_command` or ask
+again. An inspection taken after that fetch cannot detect a rewound upstream: refuse it.
 
 ## 3. Preview the classification and exact range
 
@@ -166,6 +174,9 @@ unavailable verification/tests blocks publication. Report exactly which evidence
 passed and which is missing. Keep the result local.
 
 ## 6. Optional later publication: separate non-force gate
+
+**Workspace-sync entry:** this section does not apply. Publication is that skill's separately
+approved grouped sync, with its own destination checks; stop here with the result local.
 
 Publication is not a continuation implied by a successful rebase. Only when the user
 requests it, recheck the local head, route/configuration and the single intended push

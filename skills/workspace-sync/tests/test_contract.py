@@ -77,6 +77,33 @@ class WorkspaceSyncContractTests(unittest.TestCase):
         )
         self.assertLess(body.index("AskUserQuestion"), body.index("```bash\nmake sync\n```"))
 
+    def test_diverged_checkouts_get_a_separately_approved_local_rebase(self):
+        text = self.text()
+        front = text.split("---", 2)[1]
+        self.assertIn("Bash(python3 ~/.agents/skills/rebase/scripts/upstream.py:*)", front)
+        self.assertIn("Skill(rebase)", front)
+        self.assertTrue((ROOT / "skills/rebase/references/upstream.md").is_file())
+        body = self.section("### Diverged checkouts: optional local rebase", "### Grouped Git sync")
+        self.assert_phrases(
+            body, "../rebase/references/upstream.md", "do not restate or weaken them",
+            "Never use `--yes`", "Before `make sync-check`", "helper's `inspect`",
+            "is then the observed fetch", "forbids rebase or history rewriting", "name the rule",
+            "classifies the checkout as `replay`", "never take a late inspection",
+            "never take a lease or change mode", "helper's `check`", "AskUserQuestion",
+            "Rebase locally", "Leave skipped", "Stop", "One question per checkout",
+            "no blanket rebase approval", "confirms the listed range is unshared",
+            "not sync approval", "next tool call", "helper's `verify`",
+            "repository-native tests", "unavailable tests count as failed",
+            "no automatic abort, continue, skip or reset", "Otherwise stop before `make sync`",
+            "rebased locally and unpublished", "contacts no remote",
+        )
+        self.assertLess(body.index("helper's `check`"), body.index("Rebase locally"))
+        self.assertLess(body.index("Rebase locally"), body.index("helper's `verify`"))
+        git = self.section("## 3. Confirm Git", "## 4. Confirm Beads")
+        self.assertLess(git.index("### Diverged checkouts"), git.index("### Grouped Git sync"))
+        self.assertLess(git.index("```bash\nmake sync-status\n```"), git.index("```bash\nmake sync\n```"))
+        self.assert_phrases(text, "`preview` never offers that")
+
     def test_beads_approval_reuses_owner_without_authorizing_git(self):
         body = self.section("## 4. Confirm Beads", "## 5. Apply")
         self.assert_phrases(
@@ -158,6 +185,7 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             "project-workspace doctor --workspace .",
             "make sync-check",
             "make beads-sync-check",
+            "make sync-status",
             "make sync",
             "make beads-sync",
             "make apply-all-check",
@@ -173,7 +201,8 @@ class WorkspaceSyncContractTests(unittest.TestCase):
         self.assertEqual(cases, {
             "preview-only", "deny-fetch", "deny-git", "deny-beads", "abandoned",
             "changed-preview", "unsafe-recipe", "wrong-root", "strict-member",
-            "unclear-push", "diverged", "partial-git", "partial-beads", "separate-approvals",
+            "unclear-push", "diverged", "diverged-rebase", "rebase-declined", "rebase-forbidden",
+            "rebase-conflict", "rebase-unverified", "partial-git", "partial-beads", "separate-approvals",
             "old-all", "unsupported-refresh", "refresh-success", "skip-both-syncs",
             "deny-apply", "changed-apply", "partial-apply", "pi-native-beads", "blocked-stage",
             "git-owned-apply-destination", "late-git-overlap",

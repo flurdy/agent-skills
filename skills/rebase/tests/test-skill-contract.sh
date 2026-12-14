@@ -115,6 +115,13 @@ for invariant in \
     'a rejected push stops without retry'; do
     assert_contains "$UPSTREAM" "$invariant"
 done
+# The only other caller swaps the fetch and publication gates, nothing else.
+[[ -f "$ROOT/skills/workspace-sync/SKILL.md" ]] || fail 'missing workspace-sync caller'
+assert_contains "$UPSTREAM" '../../workspace-sync/SKILL.md'
+assert_contains "$UPSTREAM" 'everything else applies unchanged'
+assert_contains "$UPSTREAM" 'Do not run `fetch_command` or ask'
+assert_contains "$UPSTREAM" 'cannot detect a rewound upstream: refuse it'
+assert_contains "$UPSTREAM" 'stop here with the result local'
 assert_not_contains "$UPSTREAM" 'git push --force'
 assert_not_contains "$UPSTREAM" 'gh-pr-edit-base.sh'
 assert_not_contains "$UPSTREAM" 'gh pr '

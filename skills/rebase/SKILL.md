@@ -5,7 +5,7 @@ allowed-tools: "Read,Edit,Bash(git:*),Bash(~/.agents/skills/rebase/scripts/rebas
 model-tier: premium
 model: opus
 effort: high
-version: "1.1.0"
+version: "1.1.1"
 author: "flurdy"
 ---
 
