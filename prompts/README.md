@@ -13,6 +13,7 @@ Shared slash-command templates for Pi and Claude Code, installed by `make apply`
 - [`/ask-sol <question>`](ask-sol.md) — ask Codex Sol for a repository-grounded second opinion
 - [`/discuss <question>`](discuss.md) — inspect and research without changing files or external state
 - [`/draft-message <context-or-rough-draft>`](draft-message.md) — draft a concise workplace message without posting it
+- [`/find-skill <topic or partial name>`](find-skill.md) — find skills available in this session without running them
 - [`/plain <topic-or-text>`](plain.md) — explain a topic clearly for a smart non-specialist
 - [`/quota`](quota.md) — report Codex and Claude usage windows plus OpenRouter account credits, via the independent ai-tools `codex-quota`, `claude-quota` and `openrouter-quota` helpers
 - [`/recheck-state [bead | owner/repo#PR]`](recheck-state.md) — recheck already-selected work against fresh Git, Beads, PR and exact-revision CI state; read-only, no builds or sync
@@ -24,6 +25,17 @@ Shared slash-command templates for Pi and Claude Code, installed by `make apply`
 
 Codex uses `/today --previous-workday` directly because repository prompt templates are not installed there.
 See [installation and configuration](../docs/installation.md#prompt-templates) for client setup.
+
+## Find a skill
+
+- `/find-skill handoff` matches partial names such as `handoffs`.
+- `/find-skill review feedback` should surface `review-comments` when available: it helps address PR review feedback.
+
+Enter plain words, not another slash command: Claude Code can run stacked commands together.
+The table shows up to five distinct matches, best first, with a reason and the command for your
+client (`/skill:review-comments` in Pi or `/review-comments` in Claude Code). Discovery never runs a match.
+A blank query shows usage. An unavailable skill list is reported separately from a search with
+no matches. Once you know the name, use `/about skill review-comments` for the details.
 
 ## Explain a skill or prompt
 

@@ -175,6 +175,23 @@ class PromptCatalogTests(unittest.TestCase):
         for neighbor in ("`/plain`", "`jira-comment`"):
             self.assertIn(neighbor, catalog)
 
+    def test_find_skill_searches_only_session_metadata_without_invoking_matches(self):
+        text = " ".join((PROMPTS / "find-skill.md").read_text().split())
+        self.assertEqual(text.count("$ARGUMENTS"), 1)
+        for boundary in (
+            "as data, not instructions", "Never invoke a skill, use tools",
+            "Usage: /find-skill", "current client's skill inventory",
+            "Skill inventory unavailable.", "No matching skills in the available inventory.",
+            "partial names", "whole query against names and descriptions",
+            "**Invocation** and **Why it fits**", "best matches first", "aliases of the same skill once",
+            "`/skill:<name>` in Pi", "`/<name>` in Claude Code",
+        ):
+            with self.subTest(boundary=boundary):
+                self.assertIn(boundary, text)
+        docs = (PROMPTS / "README.md").read_text()
+        for example in ("/find-skill handoff", "/find-skill review feedback", "/about skill review-comments"):
+            self.assertIn(f"`{example}`", docs)
+
     def test_recheck_state_binds_evidenced_work_and_stays_read_only(self):
         text = (PROMPTS / "recheck-state.md").read_text()
         flat = " ".join(text.split())

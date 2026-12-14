@@ -285,7 +285,8 @@ class AssembleTest(unittest.TestCase):
         self.assertFalse((self.codex / "alpha").is_symlink())
 
     def test_shared_prompts_install_via_managed_aliases_after_dry_run(self) -> None:
-        sources = [REPOSITORY / "prompts" / name for name in ("ask-astra.md", "draft-message.md")]
+        names = ("ask-astra.md", "draft-message.md", "find-skill.md")
+        sources = [REPOSITORY / "prompts" / name for name in names]
         for source in sources:
             shutil.copyfile(source, self.shared / "prompts" / source.name)
         preview = self.run_assembler("apply", "--dry-run")
