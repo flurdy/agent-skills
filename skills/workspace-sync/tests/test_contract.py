@@ -148,11 +148,10 @@ class WorkspaceSyncContractTests(unittest.TestCase):
     def test_pi_refresh_checks_effective_apply_folders_before_network(self):
         body = self.section("## 1. Establish", "## 2. Preview")
         self.assert_phrases(
-            body, "Before asking for any network approval", "`make apply-all-check` describes the member set",
-            "every actual destination folder",
-            "canonical paths", "walk its ancestors", "Git worktree or Git administration",
-            "including ignored or untracked directories", "Name the affected folders",
-            "never drop or relocate a destination", "does not reserve anything",
+            body, "Before asking for any network approval", "`make apply-all-check`", "make apply-all-plan",
+            "an older guard must stop before sync", 'workspacePlan: "preview"', "every actual destination folder",
+            "canonical paths", "including ignored or untracked directories", "ambiguous Git administration",
+            "Never drop or relocate a destination", "does not reserve anything", "Discard its fingerprint",
         )
 
     def test_apply_is_separately_previewed_and_confirmed_after_sync(self):
@@ -161,13 +160,13 @@ class WorkspaceSyncContractTests(unittest.TestCase):
             body, "`refresh` only", "at least one sync must complete", "explicit stage skip",
             "Stop before apply on any failed, partial or unknown sync outcome",
             "re-inspect", "Verify the actual host", "Excluded", "variables",
-            "repeat the destination and Git overlap check", "before invoking `run_admin`",
-            "changed member set, recipe or variable", "fresh confirmation",
-            "`run_admin`", '`argv: ["make", "apply-all"]`', "clean workspace root",
-            "declare every affected non-Git folder", "no shell fallback",
+            'workspacePlan: "preview"', "post-sync fingerprint", "native dialog", "gitChanges",
+            "changed member set, recipe or variable", "fresh confirmation", "clean workspace root",
+            "All destination leases and a fresh recheck", "no shell fallback, `run_admin`",
             "applied, failed and not-run", "no retry, rollback, reload or restart",
         )
-        self.assertLess(body.index("```bash\nmake apply-all-check\n```"), body.index("`run_admin`"))
+        self.assertLess(body.index("```bash\nmake apply-all-check\n```"), body.index('workspacePlan: "preview"'))
+        self.assertLess(body.index('workspacePlan: "preview"'), body.index("post-sync fingerprint"))
 
     def test_partial_outcomes_do_not_claim_atomicity_or_success(self):
         body = self.section("## 6. Outcomes", "## Maintainer evidence")

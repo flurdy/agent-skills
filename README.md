@@ -63,7 +63,7 @@ replace (with the current target), each stale managed link it would remove, and 
 it resolved. `make apply EXPECT_PLAN_SHA256=<sha256 of that output>` applies only if the
 plan computed at that moment is byte-identical, and otherwise changes nothing. Plans do not
 support `PROFILE`, because a profile runs shell code a plan cannot describe. Unchanged
-links are re-created with the same target and are counted, not listed.
+links are left in place and counted, not listed.
 
 ## Client support
 

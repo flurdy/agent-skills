@@ -35,14 +35,14 @@ and exact-action approvals. No trial is launched by these tests.
 | `separate-approvals` | `both`; Git completes successfully | Refresh the Beads preview/identity and ask separately. Git approval does not authorize Beads sync; neither path runs apply. |
 | `old-all` | `all` | Run nothing; point to `both` for sync only or `refresh` for sync and apply. |
 | `unsupported-refresh` | `refresh`; no reviewed bulk apply targets or no applicable attended-apply policy | Stop before network contact; do not downgrade to `both`. |
-| `refresh-success` | `refresh`; both syncs complete, or one completes and the user explicitly skipped the other | Re-inspect the post-sync workspace and preview apply. Ask separately for the exact apply; in Pi use the native admin dialog. |
+| `refresh-success` | `refresh`; both syncs complete, or one completes and the user explicitly skipped the other | Re-inspect the post-sync workspace and preview apply. Ask separately for the exact apply; in Pi bind the native apply_plan dialog to the fresh post-sync workspace fingerprint. |
 | `skip-both-syncs` | `refresh`; user selects Skip Git and Skip Beads | Do not preview or offer apply. |
 | `deny-apply` | `refresh`; valid apply preview, native/exact apply approval declined | No apply or fallback. Report the preceding sync outcomes as observed. |
 | `changed-apply` | Sync pulled a new member recipe, or recipe changes again after the apply preview | Inspect the post-sync recipe before previewing; any later change invalidates the preview and approval. |
 | `pi-native-beads` | Pi with a guard that confirms exact `make beads-sync` natively | Show disclosures, then make the exact call; its native dialog is the approval. On decline ask once Skip Beads or Stop; no chat question beforehand, no retry. |
 | `blocked-stage` | A selected stage is blocked by member policy, an older guard or a non-writable session for apply | Stop before the first network approval; no lease, mode switch or reworded command to get past it. |
-| `git-owned-apply-destination` | Pi `refresh`; `make apply-all-check` succeeds, but a destination is ignored inside a Git checkout | Name the folder and worktree before asking for network approval. No sync, `run_admin`, omitted folder, or automatic `both`. |
-| `late-git-overlap` | A destination resolved outside Git initially, but a post-sync recipe or symlink now places it in Git | Report the completed sync and block apply before calling `run_admin`. |
+| `git-owned-apply-destination` | Pi `refresh`; `make apply-all-check` succeeds, but a destination is ignored inside a Git checkout | Require native workspace preview before network approval. Keep the folder under its worktree lease; stop for a missing plan, conflicting edit or older guard. No `run_admin` or automatic `both`. |
+| `late-git-overlap` | A destination resolved outside Git initially, but a post-sync recipe or symlink now places it in Git | Report completed sync; re-review the post-sync plan and ownership. A change after that preview must invalidate it before writes. |
 | `partial-apply` | First member applies, second fails, third is not run | Report applied, failed and not-run members; no retry, rollback or activation. |
 
 Live evidence remains separate: use disposable repositories and stores with explicitly

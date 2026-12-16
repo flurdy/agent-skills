@@ -617,6 +617,9 @@ commit_staged_units() {
       if ! is_managed_symlink "$ownership" "$target"; then
         err "Destination changed after preflight; refusing to replace: $target"
       fi
+      if [[ "$(readlink -- "$target")" == "$(readlink -- "$item")" ]]; then
+        continue
+      fi
     fi
     mv -Tf -- "$item" "$target"
   done

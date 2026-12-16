@@ -6,7 +6,7 @@ disable-model-invocation: true
 model-tier: standard
 model: sonnet
 effort: high
-version: "0.4.0"
+version: "0.5.0"
 author: "flurdy"
 ---
 
@@ -97,7 +97,7 @@ credentials, reconfigure remotes, start servers or contact remotes to test acces
 
 Before the first confirmation, check that member policies and the current session permit every selected stage.
 In guarded Pi sessions, Beads sync needs a pi-session-mode revision with the native `make beads-sync` confirmation,
-and `refresh` apply needs a writable lazy or implement session for `run_admin`. If a selected stage
+and `refresh` apply needs a writable lazy or implement session with workspace-capable `apply_plan`. If a selected stage
 is blocked, stop before asking for any network approval. Never acquire a lease, switch modes or
 use another command form merely to get past a guard.
 
@@ -112,20 +112,21 @@ do not fall back to `both`.
 ### Pi apply destination preflight (`refresh` only)
 
 Before asking for any network approval, verify the actual host and run the reviewed offline
-`make apply-all-check`. `make apply-all-check` describes the member set, not `run_admin` eligibility.
-Derive every actual destination folder for `writes` from the supported recipes and their effective
-local configuration. Confirm the workspace root is clean and use canonical paths for the folders.
-For each folder (or its existing parent if only the final component is missing), walk its ancestors
-without stopping at the home directory. Check for a Git worktree or Git administration, including
-`.git` entries (files, directories and symlinks) and ambiguous Git administration markers
-(`HEAD`, `objects`, `refs`). A failed `git rev-parse` alone is not proof of absence.
+`make apply-all-check`. This describes the member set only. Require a clean workspace root,
+clean installer checkouts, reviewed read-only `make apply-all-plan` and child `apply-plan`
+recipes and digest-bound `make apply-all EXPECT_PLAN_SHA256=…` and child applies. Check the
+installed tool schema explicitly for `workspacePlan`; an older guard must stop before sync.
 
-A folder inside a repository is ineligible, including ignored or untracked directories. This is
-not the same as a repository nested inside a declared non-Git folder, which `run_admin` assesses
-separately. Name the affected folders and the enclosing repository or ambiguity, and stop if any
-folder is ineligible or cannot be verified. Never call `run_admin` as a probe; never drop or relocate a destination,
-narrow the member set, or change modes to get past the guard. `both` can be chosen in a separate
-invocation, not as a fallback. The preflight does not reserve anything or replace the native checks.
+Call `apply_plan` with the canonical workspace root as cwd, a one-line purpose and
+`workspacePlan: "preview"`. This is read-only: no approval, leases or apply. Require status
+`preview`. Compare its complete ordered members and exclusions to the workspace preview.
+Verify every actual destination folder and operation against the recipes and effective configuration.
+Use canonical paths; identify the enclosing Git worktree, including ignored or untracked
+directories, or non-Git folder for each. A Git-owned destination is allowed under its worktree
+lease, not through `run_admin`. Refuse missing plans, conflicts, ambiguous Git administration,
+unexpected overrides or incomplete disclosures. Never drop or relocate a destination or member,
+switch modes or substitute individual runs. The preflight does not reserve anything. Discard
+its fingerprint; a fresh post-sync preview is mandatory.
 
 ## 2. Preview the selected paths
 
@@ -324,15 +325,20 @@ Render the supported members in apply order, the “Excluded” members and reas
 variable names, never secret values. Use no overrides; stop if unexpected variables are passed.
 A failed, incomplete or unreadable preview is not approval-ready. Recheck the bound preview
 identity and local effects before confirmation; a changed member set, recipe or variable
-invalidates it. In Pi, repeat the destination and Git overlap check from §1 against the
-post-sync recipes and configuration before invoking `run_admin`; stop if any folder is now
-ineligible or unresolved. Explain that the preview reserves nothing and the apply run repeats preflight.
+invalidates it. The preview reserves nothing and the apply run repeats preflight.
 
-Obtain one separate fresh confirmation for the exact `make apply-all` from the verified workspace
-root. In Pi, the `run_admin` native dialog is that confirmation: use `argv: ["make", "apply-all"]`
-with the canonical clean workspace root as cwd, and declare every affected non-Git folder in
-`writes`. If those effects cannot be declared, the tool is unavailable, or the run is refused, stop;
-no shell fallback. Outside Pi, use the workspace's required confirmation mechanism; if allowed,
+In Pi, repeat §1's `apply_plan` with `workspacePlan: "preview"` from the clean workspace root.
+Check the complete post-sync plan against the reviewed members, recipes and destinations again.
+Show the ordered changes, exclusions, destination ownership and exact digest-bound command from
+`review`. For one separate fresh confirmation call `apply_plan` with the same cwd and purpose,
+passing only the returned post-sync fingerprint as `workspacePlan`, not the raw plan SHA.
+The native dialog covers that plan once. All destination leases and a fresh recheck are required
+before writes. An unchanged plan may return `uptodate` without execution. Report `gitChanges`
+and leave destination edits unstaged. Stop on refusal, decline, stale plan, interruption, failure
+or uncertain evidence; no shell fallback, `run_admin`, individual apply or automatic retry.
+
+Outside Pi, obtain one separate fresh confirmation for the exact `make apply-all` from the
+verified workspace root using the workspace's required mechanism; if allowed,
 run this exact command visibly and alone immediately after approval:
 
 ```bash

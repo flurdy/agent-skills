@@ -219,7 +219,10 @@ class AssembleTest(unittest.TestCase):
 
         plan, digest = self.plan()
         self.assertEqual(before, self.links())
+        alias = self.claude / "alpha"
+        original = alias.lstat().st_ino
         self.run_assembler("apply", "--expect-plan", digest)
+        self.assertEqual(original, alias.lstat().st_ino, "unchanged aliases must not be replaced")
 
         observed = self.observed_operations(before, self.links())
         self.assertEqual(observed, self.link_operations(plan))

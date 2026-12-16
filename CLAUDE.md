@@ -20,8 +20,8 @@ skill/agent dir changes the set of symlinks, so re-apply:
 - `make doctor` — check for broken or duplicate links
 - `make apply-codex` — same for Codex (skips agents)
 
-`make apply` cleans and re-applies all managed symlinks each run, leaving your own
-non-managed skills/agents untouched. Options (`PROFILE`, `MACHINE`, `CLIENTS`, `FORCE`) are
+`make apply` refreshes changed managed links, preserving matching links and your own
+non-managed skills/agents. Options (`PROFILE`, `MACHINE`, `CLIENTS`, `FORCE`) are
 in `README.md`.
 
 ## Documentation placement
