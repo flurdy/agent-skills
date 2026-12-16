@@ -1,11 +1,11 @@
 ---
 name: request-review
 description: Draft a terse team-chat PR review request and, after exact approval, post it in today's team review thread (starting the thread when there is none yet).
-allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*),Bash(gh pr view:*),Bash(python3 ~/.agents/skills/request-review/scripts/review-thread.py:*),AskUserQuestion"
+allowed-tools: "Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*),Bash(gh pr view:*),Bash(git branch --show-current:*),Bash(python3 ~/.agents/skills/request-review/scripts/review-thread.py:*),AskUserQuestion"
 model-tier: economy
 model: haiku
 effort: low
-version: "2.1.0"
+version: "2.2.0"
 author: "flurdy"
 ---
 
@@ -18,7 +18,7 @@ same threads.
 ## Usage
 
 ```text
-/request-review                          # all my open PRs
+/request-review                          # this session's or current branch's PR; else ask
 /request-review "Login timeout fix"      # override the summary line
 /request-review #79                      # only the named PR(s), by number or URL
 ```
@@ -36,12 +36,24 @@ same threads.
 
 ### 1. Pick the PRs
 
-If args or the conversation name specific PRs, use only those (`gh pr view <n> --json url,title`).
-Otherwise list open PRs and build each URL as `https://{host}/{owner}/{repo}/pull/{number}`:
+Choose in this order and stop at the first that yields PRs:
+
+1. **Named:** PRs in args, or named in the conversation: use only those
+   (`gh pr view <n> --json url,title`).
+2. **This session:** a PR created in this session (for example by `/create-pr`) counts as named.
+3. **Current branch:** `gh pr view --json url,title` from the working directory, when a PR exists.
+4. **Otherwise ask.** List open PRs and build each URL as
+   `https://{host}/{owner}/{repo}/pull/{number}`:
 
 ```bash
 ~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh
 ```
+
+   Fetch each candidate's state with
+   `gh pr view <url> --json reviewDecision,reviewRequests,createdAt,isDraft` and show URL, title,
+   age, draft flag and review state (approved, review requested, none). Use `AskUserQuestion`
+   (multi-select) to pick which to include. Preselect none: never fold in an approved PR, a draft,
+   or one already requested in an earlier thread without the user choosing it.
 
 ### 2. Draft
 

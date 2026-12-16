@@ -340,6 +340,7 @@ test-review-requests:
 
 test-request-review:
 	@python3 -B -m unittest discover -s skills/request-review/tests -p 'test_review_thread.py'
+	@python3 -B -m unittest discover -s skills/request-review/tests -p 'test_default_selection.py'
 
 test-pr-feedback-actions:
 	@bash skills/review-comments/tests/test-attended-contract.sh
