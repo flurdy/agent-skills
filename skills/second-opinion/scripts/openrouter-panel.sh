@@ -146,7 +146,7 @@ validate_profile() {
       (.model | type == "string") and
       (.model | test("^openrouter/~?[A-Za-z0-9][A-Za-z0-9._-]*/.+$")) and
       (.vendor | type == "string") and (.vendor | length > 0) and
-      (.role | type == "string") and (.role | length > 0) and
+      ((has("role") | not) or (.role | type == "string" and length > 0)) and
       ((has("effort") | not) or
         (.effort | type == "string" and test("^(none|minimal|low|medium|high|xhigh|max)$"))) and
       ((has("maxOutputTokens") | not) or
@@ -154,7 +154,7 @@ validate_profile() {
     )) and
     ([.models[].model] | unique | length) == (.models | length)
   ' <<< "$PROFILE_JSON" >/dev/null 2>&1; then
-    PROFILE_ERROR="profile models must contain 1-$HARD_MAX_MODELS unique model IDs in canonical form, valid optional effort, and maxOutputTokens within the profile ceiling"
+    PROFILE_ERROR="profile models must contain 1-$HARD_MAX_MODELS unique model IDs in canonical form, valid optional role and effort, and maxOutputTokens within the profile ceiling"
     return 1
   fi
 
@@ -174,6 +174,7 @@ validate_profile() {
     return 1
   fi
 
+  PROFILE_JSON="$(jq -c '.models[] |= (.role //= "independent review")' <<< "$PROFILE_JSON")"
   PROFILE_ERROR=""
   return 0
 }

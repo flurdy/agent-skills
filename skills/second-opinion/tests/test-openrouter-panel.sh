@@ -167,7 +167,7 @@ cat > "$CONFIG" <<'JSON'
   "profiles": {
     "test": {
       "models": [
-        {"model": "openrouter/qwen/test-a", "vendor": "Qwen", "role": "reasoning"},
+        {"model": "openrouter/qwen/test-a", "vendor": "Qwen"},
         {"model": "openrouter/x-ai/test-b", "vendor": "xAI", "role": "critique"},
         {"model": "openrouter/deepseek/test-c", "vendor": "DeepSeek", "role": "verification"},
         {"model": "openrouter/~moonshotai/test-d", "vendor": "Moonshot", "role": "context"}
@@ -192,6 +192,7 @@ jq -e '
   .ready == false and
   .auth == "missing" and
   (.models | length == 4) and
+  [.models[].role] == ["independent review","critique","verification","context"] and
   (.models[3].model == "openrouter/~moonshotai/test-d" and .models[3].provider == "moonshotai") and
   (.profile_sha256 | test("^[a-f0-9]{64}$")) and
   .hard_limits.max_response_bytes == 1048576 and
@@ -211,6 +212,13 @@ jq -e '
   .auth == "configured (not network-verified)" and
   .problems == []
 ' <<< "$keyring_json" >/dev/null || fail "keyring authentication was not detected"
+assert_no_requests
+
+for invalid in 'null' 'false' '""' '42'; do
+  jq --argjson role "$invalid" '.profiles.test.models[0].role = $role' "$CONFIG" > "$TMP_DIR/bad-role.json"
+  invalid_json="$("${RUN_ENV[@]}" "$HELPER" check --config "$TMP_DIR/bad-role.json" --profile test)"
+  jq -e '(.ready | not) and .models == []' <<< "$invalid_json" >/dev/null || fail "accepted invalid role: $invalid"
+done
 assert_no_requests
 
 DUPLICATE_MODEL_CONFIG="$TMP_DIR/duplicate-model.json"
@@ -334,6 +342,7 @@ result_json="$(FAKE_CURL_DELAY=0.1 "${RUN_ENV[@]}" "$HELPER" run --confirmed \
   --prompt-file "$PROMPT")"
 jq -e '
   length == 4 and
+  [.[].role] == ["independent review","critique","verification","context"] and
   all(.[];
     .status == "ok" and
     (.response == (.model | sub("^openrouter/"; ""))) and

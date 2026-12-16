@@ -24,6 +24,11 @@ defaults to the smaller of `quorum` and the enabled unique-provider count. Each 
 its own unit. Routes from the same provider count separately toward quorum but remain
 same-provider corroboration for consensus interpretation.
 
+Local and OpenRouter routes, including legacy `models` entries, may omit `role`.
+Reports and consent prompts use `independent review` when it is absent. A supplied
+label must be a non-empty string. It is display-only: it never becomes a reviewer
+instruction or affects model selection, consent requirements or quorum.
+
 Optional `enabled` defaults to `true` on profiles and routes. Selecting a disabled profile fails
 without fallback. Disabled routes remain visible in check/evaluation output with status `disabled`,
 but are never invoked and never count toward a threshold. The optional root-level `modelPolicies`
@@ -49,8 +54,7 @@ does not accept `enabled`.
           "id": "claude",
           "kind": "local",
           "agent": "claude",
-          "enabled": true,
-          "role": "independent review"
+          "enabled": true
         },
         {
           "id": "codex",
@@ -216,7 +220,7 @@ its own, launches no route and sends no request. The JSON report contains:
 | `ok`, `invalidProfiles` | `ok` is false when any profile is invalid; the command then exits 1 and names them on stderr |
 | `profiles[].status` | `valid`, `invalid` (with the `check` error in `error`) or `disabled`; disabled profiles are validated but cannot run |
 | `profiles[].thresholds` | `quorum` with `enabledRoutes` and `runnableRoutes`; `consensusQuorum` with `enabledProviders` and `runnableProviders`; `quorumReachable` and `consensusReachable` |
-| `profiles[].routes` | Per route: `id`, `kind`, `agent`, `provider`, `enabled`, effective model, effort and max output tokens, `availability`, `consentBasis`, `policyReasons` |
+| `profiles[].routes` | Per route: `id`, `kind`, `agent`, `provider`, `role`, `enabled`, effective model, effort and max output tokens, `availability`, `consentBasis`, `policyReasons` |
 | `profiles[].openrouter` | `auth` and `curl` prerequisites, explaining an `unavailable` OpenRouter route |
 | `orphanedModelPolicies` | `modelPolicies` entries whose exact model no profile references, including disabled profiles and routes |
 
@@ -305,7 +309,7 @@ transport change, not the stages, hashes or consent:
    `consensusEligible` against their configured thresholds. It reports same-provider corroboration
    separately and does no semantic consensus analysis.
 
-Every result reports route ID, kind, provider, effective model and effort, their source (`panel`,
+Every result reports route ID, kind, provider, role, effective model and effort, their source (`panel`,
 `override`, or `native-default`), effective OpenRouter consent policy/basis when applicable, status,
 and the bound panel and prompt digests. OpenRouter results also retain bounded response ID/model/provider,
 normalized and native finish reasons, usage, and tool-call count while discarding tool arguments and

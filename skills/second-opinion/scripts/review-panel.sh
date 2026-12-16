@@ -250,8 +250,7 @@ normalize_profile() {
       (.models | length >= 1 and length <= 8) and
       all(.models[];
         (.model | type == "string" and test("^openrouter/~?[A-Za-z0-9][A-Za-z0-9._-]*/.+$")) and
-        (.vendor | type == "string" and length > 0) and
-        (.role | type == "string" and length > 0)
+        (.vendor | type == "string" and length > 0)
       )
     ' <<< "$RAW_PROFILE" >/dev/null 2>&1; then
       die "legacy models must contain 1-$HARD_MAX_ROUTES canonical OpenRouter entries"
@@ -266,9 +265,8 @@ normalize_profile() {
           kind: "openrouter",
           enabled: true,
           model: .value.model,
-          vendor: .value.vendor,
-          role: .value.role
-        } + (.value | with_entries(select(.key == "effort" or .key == "maxOutputTokens")))],
+          vendor: .value.vendor
+        } + (.value | with_entries(select(.key == "role" or .key == "effort" or .key == "maxOutputTokens")))],
         limits: .limits
       }
     ' <<< "$RAW_PROFILE")"
@@ -297,7 +295,7 @@ validate_limits_and_routes() {
     (.limits.defaultTimeoutSeconds | type == "number" and floor == . and . >= 1 and . <= $max_timeout) and
     all(.routes[];
       (.id | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
-      (.role | type == "string" and length > 0) and
+      ((has("role") | not) or (.role | type == "string" and length > 0)) and
       ((has("enabled") | not) or (.enabled | type == "boolean")) and
       (
         (.kind == "local" and (has("maxOutputTokens") | not) and
@@ -329,6 +327,7 @@ validate_limits_and_routes() {
     .limits.maxOutputTokensPerModel as $output_ceiling |
     .routes |= map(
       . + {
+        role: (.role // "independent review"),
         enabled: (if has("enabled") then .enabled else true end),
         provider: (if .kind == "local" then ({claude:"anthropic",codex:"openai",gemini:"google"}[.agent]) else (.model | sub("^openrouter/~?"; "") | split("/")[0] | ascii_downcase) end),
         effectiveModel: (.model // "native-default"),
@@ -732,7 +731,7 @@ check_config() {
             consensusReachable: ($runnable_routes >= $check.quorum and $runnable_providers >= $check.consensusQuorum)
           },
           routes: [$check.routes[] | {
-            id, kind, agent, provider, enabled, effectiveModel, effectiveEffort,
+            id, kind, agent, provider, role, enabled, effectiveModel, effectiveEffort,
             effectiveMaxOutputTokens, availability, consentBasis, policyReasons
           }],
           openrouter: ($check.openrouter | {auth, curl})

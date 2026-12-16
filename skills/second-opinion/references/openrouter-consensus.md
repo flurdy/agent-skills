@@ -156,7 +156,7 @@ authorization and may execute that exact digest-bound subset without an interact
 immediately before requests, use one `AskUserQuestion`. Disclose:
 
 - panel name and every OpenRouter route whose policy remains `ask`, with exact model ID, vendor,
-  provider, and role;
+  provider, and display role (defaults to `independent review` when omitted);
 - exact number of OpenRouter requests and configured maximum concurrency;
 - prompt-byte cap, including the displayed fixed completion-contract bytes, each route's
   `effectiveMaxOutputTokens` and `effectiveEffort`, the subset `maxOutputTokensTotal`, and timeout;

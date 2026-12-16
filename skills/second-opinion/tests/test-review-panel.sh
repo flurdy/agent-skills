@@ -114,7 +114,7 @@ jq -e '
   (.messages | length) == 2 and
   (.messages[0].role == "system" and
     (.messages[0].content | contains("SECOND_OPINION_COMPLETE"))) and
-  (.messages[1].role == "user" and (.messages[1].content | type == "string")) and
+  (.messages[1].role == "user" and .messages[1].content == "identical private panel prompt\n") and
   (has("tools") | not)
 ' "$request_file" >/dev/null || exit 4
 if [[ "$model" == "${FAIL_OPENROUTER_MODEL:-}" ]]; then
@@ -151,7 +151,7 @@ cat > "$CONFIG" <<'JSON'
   "profiles": {
     "legacy": {
       "models": [
-        {"model":"openrouter/qwen/legacy-a","vendor":"Qwen","role":"reasoning"},
+        {"model":"openrouter/qwen/legacy-a","vendor":"Qwen"},
         {"model":"openrouter/x-ai/legacy-b","vendor":"xAI","role":"critique"}
       ],
       "limits":{"maxParallel":2,"maxPromptBytes":4096,"maxOutputTokensPerModel":100,"defaultTimeoutSeconds":5}
@@ -167,8 +167,8 @@ cat > "$CONFIG" <<'JSON'
       "consensusQuorum": 3,
       "routes": [
         {"id":"claude-main","kind":"local","agent":"claude","model":"fable","effort":"high","role":"reasoning","provider":"forged","effectiveModel":"forged","modelSource":"forged","effectiveEffort":"forged","effortSource":"forged"},
-        {"id":"codex-main","kind":"local","agent":"codex","role":"critique"},
-        {"id":"qwen-a","kind":"openrouter","model":"openrouter/qwen/model-a","vendor":"Qwen","role":"verification"},
+        {"id":"codex-main","kind":"local","agent":"codex"},
+        {"id":"qwen-a","kind":"openrouter","model":"openrouter/qwen/model-a","vendor":"Qwen"},
         {"id":"qwen-b","kind":"openrouter","model":"openrouter/QWEN/model-b","vendor":"Qwen","role":"corroboration"}
       ],
       "limits":{"maxParallel":4,"maxPromptBytes":4096,"maxOutputTokensPerModel":100,"defaultTimeoutSeconds":5}
@@ -251,6 +251,12 @@ expect_failure 'panel is disabled: premium' "${RUN_ENV[@]}" "$HELPER" check \
 expect_failure 'panel not found: local-legacy' "${RUN_ENV[@]}" "$HELPER" check \
   --config "$CONFIG" --panel local-legacy --prompt-file "$PROMPT"
 
+for invalid in 'null' 'false' '""' '42'; do
+  jq --argjson role "$invalid" '.profiles.mixed.routes[1].role = $role' "$CONFIG" > "$TMP_DIR/bad-role.json"
+  expect_failure 'panel routes or limits are invalid' "${RUN_ENV[@]}" "$HELPER" check \
+    --config "$TMP_DIR/bad-role.json" --panel mixed --prompt-file "$PROMPT"
+done
+
 same_provider_json="$("${RUN_ENV[@]}" "$HELPER" check --config "$CONFIG" --panel same-provider-quorum --prompt-file "$PROMPT")"
 same_provider_panel_sha="$(jq -r '.panelSha256' <<< "$same_provider_json")"
 same_provider_prompt_sha="$(jq -r '.promptSha256' <<< "$same_provider_json")"
@@ -281,6 +287,7 @@ legacy_json="$("${RUN_ENV[@]}" "$HELPER" check --config "$CONFIG" --panel legacy
 jq -e '
   .legacy and .quorum == 2 and .consensusQuorum == 2 and .openrouter.requestCount == 2 and
   .openrouter.completionContractBytes > 0 and
+  [.routes[].role] == ["independent review","critique"] and
   [.routes[].id] == ["openrouter-1","openrouter-2"]
 ' <<< "$legacy_json" >/dev/null || fail "legacy profile was not normalized"
 printf '%s\n' "$legacy_json" > "$TMP_DIR/legacy-check.json"
@@ -365,12 +372,18 @@ jq -e '
     .effectiveEffort == "high" and .effortSource == "panel")
 ' <<< "$unoverridden_json" >/dev/null || fail "reserved derived route fields influenced normalization"
 
+jq '.profiles.mixed.routes[].role //= "independent review"' "$CONFIG" > "$TMP_DIR/explicit-roles.json"
+explicit_roles="$("${RUN_ENV[@]}" "$HELPER" check --config "$TMP_DIR/explicit-roles.json" --panel mixed --prompt-file "$PROMPT")"
+jq -e --argjson explicit "$explicit_roles" '. == $explicit' <<< "$unoverridden_json" >/dev/null || \
+  fail "omitted roles differed from explicit defaults in the bound panel check"
+
 mixed_json="$("${RUN_ENV[@]}" "$HELPER" check --config "$CONFIG" --panel mixed --prompt-file "$PROMPT" \
   --route-model claude-main=opus --route-effort claude-main=xhigh \
   --route-model codex-main=gpt-test --route-effort codex-main=high)"
 jq -e '
   .quorum == 2 and .consensusQuorum == 3 and .openrouter.requestCount == 2 and .openrouter.consentRequired and
   [.routes[].id] == ["claude-main","codex-main","qwen-a","qwen-b"] and
+  [.routes[].role] == ["reasoning","independent review","independent review","corroboration"] and
   (.routes[] | select(.id == "claude-main") | .effectiveModel == "opus" and .modelSource == "override" and .effectiveEffort == "xhigh") and
   (.routes[] | select(.id == "codex-main") | .effectiveModel == "gpt-test" and .effectiveEffort == "high") and
   (.routes[] | select(.id == "qwen-a") | .availability == "requires-consent" and .consentPolicy == "ask" and .consentBasis == "confirmation-required") and
@@ -462,6 +475,7 @@ COMMON=(--config "$CONFIG" --panel mixed --prompt-file "$PROMPT" \
 local_results="$TMP_DIR/local-results.json"
 "${RUN_ENV[@]}" "$HELPER" run-local "${COMMON[@]}" > "$local_results"
 jq -e --arg prompt "$prompt_sha" '
+  [.[].role] == ["reasoning","independent review"] and
   [.[] | .id] == ["claude-main","codex-main"] and all(.[]; .status == "ok") and
   all(.[]; .promptSha256 == $prompt) and
   (.[0].effectiveModel == "opus" and .[0].effectiveEffort == "xhigh" and .[0].modelSource == "override") and
@@ -487,7 +501,8 @@ done < "$WATCHDOG_SLEEP_LOG"
 : > "$CURL_LOG"
 declined_results="$TMP_DIR/declined-results.json"
 "${RUN_ENV[@]}" "$HELPER" decline-openrouter "${COMMON[@]}" --openrouter-sha256 "$openrouter_sha" > "$declined_results"
-jq -e 'length == 2 and all(.[]; .status == "declined")' "$declined_results" >/dev/null || fail "declined routes were not represented"
+jq -e '[.[].role] == ["independent review","corroboration"] and all(.[]; .status == "declined")' \
+  "$declined_results" >/dev/null || fail "declined routes lost their labels or status"
 [[ ! -s "$CURL_LOG" ]] || fail "declining OpenRouter invoked curl"
 
 declined_eval="$TMP_DIR/declined-eval.json"
@@ -505,6 +520,7 @@ openrouter_results="$TMP_DIR/openrouter-results.json"
 "${RUN_ENV[@]}" "$HELPER" run-openrouter --confirmed "${COMMON[@]}" \
   --openrouter-sha256 "$openrouter_sha" > "$openrouter_results"
 jq -e --arg prompt "$prompt_sha" '
+  [.[].role] == ["independent review","corroboration"] and
   [.[] | .id] == ["qwen-a","qwen-b"] and all(.[]; .status == "ok" and .provider == "qwen") and
   all(.[]; .modelSource == "panel" and .effortSource == "native-default" and .promptSha256 == $prompt)
 ' "$openrouter_results" >/dev/null || fail "OpenRouter subset results lost order, binding, or normalized identity"
@@ -1020,6 +1036,7 @@ jq -e --arg config "$VALID_CONFIG" '
 ' <<< "$valid_config_json" >/dev/null || fail "valid config report was incorrect: $valid_config_json"
 jq -e '
   .profiles[] | select(.panel == "mixed") |
+  [.routes[].role] == ["reasoning","independent review","independent review","corroboration"] and
   .thresholds == {
     quorum: 2, enabledRoutes: 4, runnableRoutes: 4, quorumReachable: true,
     consensusQuorum: 3, enabledProviders: 3, runnableProviders: 3, consensusReachable: true
