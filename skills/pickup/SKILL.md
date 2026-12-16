@@ -5,7 +5,7 @@ allowed-tools: "Read, Bash(python3 ~/.agents/skills/pickup/scripts/pickup.py:*),
 model-tier: economy
 model: sonnet
 effort: high
-version: "0.7.1"
+version: "0.8.0"
 author: "flurdy"
 ---
 
@@ -48,6 +48,8 @@ ready_statuses = ["Ready to Work"]  # required; exact status names
 labels = ["FE", "BE", "FS"]       # optional; any-of. Omit for all labels
 exclude_types = ["Epic"]          # default ["Epic"]
 holding_sprints = ["Ready Queue"]  # optional; fetched and shown after the real future sprints
+epics = ["ABC-1"]                 # optional; one Plan table of ready children per epic
+placeholder_assignees = ["712020:example-id"]  # optional; Jira account IDs, Plan tables only
 active_limit = 50                 # max results per bucket, 1-100
 next_limit = 10                   # real future sprints, and again per holding sprint
 backlog_limit = 10
@@ -57,6 +59,13 @@ sprint = "customfield_10020"
 flagged = "customfield_10021"
 story_points = "customfield_10016"
 ```
+
+`epics` is for an initiative tracked as an epic whose children wait outside the sprints. Each
+key adds a `plan` bucket: that epic's direct children in a ready status, in any sprint state or
+none, still limited to `projects`, `exclude_types` and the label filter. A Plan ticket counts as
+unclaimed when it is unassigned or assigned to a `placeholder_assignees` account, such as an epic
+owner holding the tickets until someone takes them. Every other bucket still lists unassigned
+tickets only, and nothing changes when `epics` is absent.
 
 ## Instructions
 
@@ -69,8 +78,8 @@ story_points = "customfield_10016"
 
    On a non-zero exit, show the error and the config example above, then stop.
 
-2. **Fetch.** For each entry in `requests` (buckets `active`, `next`, one `holding` per
-   configured holding sprint, then `backlog`) and for `mine`, call `mcp__jira__jira_get` with its
+2. **Fetch.** For each entry in `requests` (one `plan` bucket per configured epic, then `active`,
+   `next`, one `holding` per configured holding sprint, then `backlog`) and for `mine`, call `mcp__jira__jira_get` with its
    `path`, `queryParams` and `jq` exactly as given. Run them in parallel. A failed bucket is
    reported as unavailable, never as empty; a failed `mine` drops the ★ markers and the "Parked"
    and "Already yours" tables, with a one-line note. A JQL error naming a holding sprint means
@@ -111,7 +120,13 @@ story_points = "customfield_10016"
    Sprint being the future sprint name or `backlog`, ordered by step 4. Then an
    **Already yours, not started** table (Key, Sprint, Pri, Pts, Summary),
    ordered active sprint, then future sprints, then no sprint, then by step 4; Sprint is the
-   open or future sprint name, `—` when none. Omit the table when empty. Then one ready table per sprint, in bucket order: the active sprint, future sprints
+   open or future sprint name, `—` when none. Omit the table when empty. Then one **Plan** table per `plan` bucket, in config order, headed
+   `Plan — <epic summary>` (the rows' `parent`; the bucket's `epic` key when it has no rows) with
+   a Sprint column instead of Epic: the open or future sprint name, `—` when none. A ticket from
+   a `plan` bucket is listed there only: leave it out of "Already yours, not started", the sprint,
+   holding and backlog tables and the follow-on additions; when flagged, it gets one row with
+   Bucket `plan`.
+   Then one ready table per sprint, in bucket order: the active sprint, future sprints
    by `start` ascending then sprint `id` ascending, any `holding_sprints` (in config order),
    then backlog. Name the sprint in the heading, not a column. The flagged table stays single, with a Bucket column. Build browse links from the
    host in `url` (`https://<host>/browse/<key>`).
@@ -133,7 +148,8 @@ story_points = "customfield_10016"
    `_Showing N; more in Jira — raise <limit> in pickup.toml to see them._`, where N is the rows
    fetched and `<limit>` is `active_limit`, `next_limit` or `backlog_limit`. For a truncated
    `mine` or `follow_on`, add `_Your tickets: showing N; more in Jira._` or
-   `_Follow-ons: showing N; more in Jira._` after the tables. Never present a truncated bucket
+   `_Follow-ons: showing N; more in Jira._` after the tables. A truncated `plan` bucket ends its
+   table with `_Showing N; more in Jira._`. Never present a truncated bucket
    as complete.
 
    ```markdown
@@ -148,6 +164,11 @@ story_points = "customfield_10016"
    | Key | Sprint | Pri | Pts | Summary |
    |-----|--------|-----|-----|---------|
    | [ABC-102](…) | ABC Sprint 2 | P3 | 3 | Add profile fields … |
+
+   ### Plan — Onboarding
+   |   | Key | Sprint | Pri | Pts | Labels | Summary |
+   |---|-----|--------|-----|-----|--------|---------|
+   |   | [ABC-106](…) | — | P2 | 3 | BE | Store consent choices … |
 
    ### Active — ABC Sprint 1
    |   | Key | Pri | Pts | Labels | Epic | Summary |
@@ -184,5 +205,6 @@ story_points = "customfield_10016"
    — it may need finishing, handing back, or unassigning. Otherwise, if an "Already yours" ticket is in the active sprint, or in the next sprint
    while the active table is empty, suggest it first (`/start-ticket <KEY>`) and name the top
    unclaimed ticket as the alternative. Otherwise end with one line naming the top ready ticket (for `meaty`, the largest
-   pointed one in the earliest bucket) and `/start-ticket <KEY>`. Mention a ★ ticket in the
+   pointed one in the earliest bucket) and `/start-ticket <KEY>`; Plan tables are the earliest
+   buckets. Mention a ★ ticket in the
    same bucket as an alternative when it isn't the top pick. If nothing is ready, say so and point at the flagged list.

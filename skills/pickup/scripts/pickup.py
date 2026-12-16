@@ -35,11 +35,14 @@ BASE_FIELDS = (
 FUTURE_SCOPE = "sprint in futureSprints() AND sprint not in openSprints()"
 FOLLOW_ON_SCOPE = "(sprint in openSprints() OR sprint in futureSprints() OR sprint is EMPTY)"
 DEFAULT_LIMITS = {"active_limit": 50, "next_limit": 10, "backlog_limit": 10}
+UNASSIGNED = "assignee is EMPTY"
+PLAN_LIMIT = 50
 MINE_LIMIT = 50
 FOLLOW_ON_LIMIT = 50
 MAX_FOLLOW_ON_KEYS = 100
 FIELD_ID = re.compile(r"^customfield_\d+$")
 ISSUE_KEY = re.compile(r"^[A-Z][A-Z0-9_]*-[1-9]\d*$")
+ACCOUNT_ID = re.compile(r"^[A-Za-z0-9:_-]+$")
 PROJECTION = (
     "issues[*].{{key: key, url: self, summary: fields.summary, type: fields.issuetype.name, "
     "priority: fields.priority.name, labels: fields.labels, has_description: fields.description != null, "
@@ -78,6 +81,14 @@ def string_list(table: dict[str, Any], key: str, required: bool = False) -> list
     return value
 
 
+def matching_list(table: dict[str, Any], key: str, pattern: re.Pattern[str], kind: str) -> list[str]:
+    values = list(dict.fromkeys(string_list(table, key)))
+    invalid = [value for value in values if not pattern.match(value)]
+    if invalid:
+        raise ConfigError(f"jira.{key}: invalid {kind} {invalid[0]!r}")
+    return values
+
+
 def load_config(path: Path) -> dict[str, Any]:
     try:
         raw = tomllib.loads(path.read_text())
@@ -103,6 +114,8 @@ def load_config(path: Path) -> dict[str, Any]:
         "labels": string_list(jira, "labels"),
         "exclude_types": string_list(jira, "exclude_types") or ["Epic"],
         "holding_sprints": string_list(jira, "holding_sprints"),
+        "epics": matching_list(jira, "epics", ISSUE_KEY, "issue key"),
+        "placeholder_assignees": matching_list(jira, "placeholder_assignees", ACCOUNT_ID, "account ID"),
         "fields": fields,
         **limits,
     }
@@ -127,12 +140,12 @@ def search(jql: str, fields: str, max_results: int, issues_projection: str) -> d
     }
 
 
-def ready_clauses(config: dict[str, Any], labels: list[str] | None) -> list[str]:
+def ready_clauses(config: dict[str, Any], labels: list[str] | None, unclaimed: str) -> list[str]:
     effective_labels = config["labels"] if labels is None else labels
     clauses = [
         f"project in ({quoted(config['projects'])})",
         f"status in ({quoted(config['ready_statuses'])})",
-        "assignee is EMPTY",
+        unclaimed,
         f"issuetype not in ({quoted(config['exclude_types'])})",
     ]
     if effective_labels:
@@ -140,19 +153,36 @@ def ready_clauses(config: dict[str, Any], labels: list[str] | None) -> list[str]
     return clauses
 
 
-def ready_search(config: dict[str, Any], labels: list[str] | None, scope: str, limit: int) -> dict[str, Any]:
+def ready_search(
+    config: dict[str, Any], labels: list[str] | None, scope: str, limit: int, unclaimed: str = UNASSIGNED
+) -> dict[str, Any]:
     return search(
-        " AND ".join((*ready_clauses(config, labels), scope)),
+        " AND ".join((*ready_clauses(config, labels, unclaimed), scope)),
         ",".join((*BASE_FIELDS, *config["fields"].values())),
         limit,
         PROJECTION.format(**config["fields"]),
     )
 
 
+def build_plan_requests(config: dict[str, Any], labels: list[str] | None) -> list[dict[str, Any]]:
+    """Ready children of each configured epic, in any sprint state."""
+    placeholders = config["placeholder_assignees"]
+    unclaimed = f"({UNASSIGNED} OR assignee in ({quoted(placeholders)}))" if placeholders else UNASSIGNED
+    return [
+        {
+            "bucket": "plan",
+            "epic": epic,
+            **ready_search(config, labels, f"parent in ({quoted([epic])})", PLAN_LIMIT, unclaimed),
+        }
+        for epic in config["epics"]
+    ]
+
+
 def build_requests(config: dict[str, Any], labels: list[str] | None) -> list[dict[str, Any]]:
     holding = config["holding_sprints"]
     next_scope = FUTURE_SCOPE + (f" AND sprint not in ({quoted(holding)})" if holding else "")
     buckets = [
+        *build_plan_requests(config, labels),
         {"bucket": "active", **ready_search(config, labels, "sprint in openSprints()", config["active_limit"])},
         {"bucket": "next", **ready_search(config, labels, next_scope, config["next_limit"])},
     ]

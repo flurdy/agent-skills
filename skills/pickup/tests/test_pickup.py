@@ -21,6 +21,8 @@ labels = ["FE", "BE"]
 next_limit = 5
 holding_sprints = ["Ready Queue"]
 """
+PLAN_CONFIG = CONFIG + 'epics = ["ABC-7", "ABC-9"]\n'
+PLACEHOLDERS = 'placeholder_assignees = ["712020:example-id", "5b10example"]\n'
 
 
 def run(workspace: Path, *args: str) -> tuple[int, dict | None, str]:
@@ -113,8 +115,87 @@ class PickupTest(unittest.TestCase):
         self.assertEqual([r["bucket"] for r in requests], ["active", "next", "backlog"])
         self.assertNotIn('sprint not in ("', requests[1]["queryParams"]["jql"])
 
-    def test_every_search_exposes_paging_state(self) -> None:
+    def test_plan_buckets_come_first_one_per_epic_in_any_sprint_state(self) -> None:
+        self.write(PLAN_CONFIG)
+        _, output, _ = run(self.root)
+        requests = output["requests"]
+        self.assertEqual(
+            [(r["bucket"], r.get("epic")) for r in requests],
+            [
+                ("plan", "ABC-7"),
+                ("plan", "ABC-9"),
+                ("active", None),
+                ("next", None),
+                ("holding", None),
+                ("backlog", None),
+            ],
+        )
+        plan = requests[0]
+        self.assertEqual(
+            plan["queryParams"]["jql"],
+            'project in ("ABC") AND status in ("Ready to Work") AND assignee is EMPTY '
+            'AND issuetype not in ("Epic") AND labels in ("FE", "BE") '
+            'AND parent in ("ABC-7") ORDER BY Rank ASC',
+        )
+        self.assertEqual(plan["queryParams"]["maxResults"], "50")
+        self.assertEqual(plan["jq"], requests[2]["jq"])
+        self.assertEqual(output["config"]["epics"], ["ABC-7", "ABC-9"])
+
+    def test_placeholder_assignees_count_as_unclaimed_in_plan_only(self) -> None:
+        self.write(PLAN_CONFIG + PLACEHOLDERS)
+        _, output, _ = run(self.root, "--parents", "ABC-1")
+        plan, *others = output["requests"][1:]
+        self.assertIn(
+            'AND (assignee is EMPTY OR assignee in ("712020:example-id", "5b10example")) AND',
+            plan["queryParams"]["jql"],
+        )
+        for request in (*others, output["follow_on"]):
+            with self.subTest(bucket=request.get("bucket", "follow_on")):
+                self.assertIn(" AND assignee is EMPTY AND ", request["queryParams"]["jql"])
+                self.assertNotIn("712020", request["queryParams"]["jql"])
+
+    def test_plan_follows_the_label_override(self) -> None:
+        self.write(PLAN_CONFIG)
+        _, output, _ = run(self.root, "--labels", "FS")
+        self.assertIn('labels in ("FS")', output["requests"][0]["queryParams"]["jql"])
+        _, output, _ = run(self.root, "--labels", "")
+        self.assertNotIn("labels in", output["requests"][0]["queryParams"]["jql"])
+
+    def test_absent_or_empty_plan_keys_leave_requests_unchanged(self) -> None:
         self.write(CONFIG)
+        _, baseline, _ = run(self.root)
+        self.assertEqual(baseline["config"]["epics"], [])
+        self.assertEqual(baseline["config"]["placeholder_assignees"], [])
+        for extra in ("epics = []\n", PLACEHOLDERS, "epics = []\n" + PLACEHOLDERS):
+            with self.subTest(extra=extra):
+                self.write(CONFIG + extra)
+                _, output, _ = run(self.root)
+                for key in ("requests", "mine", "follow_on"):
+                    self.assertEqual(output[key], baseline[key])
+
+    def test_duplicate_epics_are_fetched_once(self) -> None:
+        self.write(CONFIG + 'epics = ["ABC-7", "ABC-7"]\n')
+        _, output, _ = run(self.root)
+        self.assertEqual([r.get("epic") for r in output["requests"]].count("ABC-7"), 1)
+
+    def test_plan_keys_fail_closed(self) -> None:
+        cases = {
+            'epics = "ABC-7"\n': "jira.epics must be a list",
+            'epics = ["abc-7"]\n': "jira.epics: invalid issue key",
+            'epics = [\'ABC-7") OR project = "X\']\n': "jira.epics: invalid issue key",
+            "placeholder_assignees = [7]\n": "jira.placeholder_assignees must be a list",
+            'placeholder_assignees = ["Some Person"]\n': "jira.placeholder_assignees: invalid account ID",
+            'placeholder_assignees = ["person@example.com"]\n': "jira.placeholder_assignees: invalid account ID",
+        }
+        for extra, message in cases.items():
+            with self.subTest(extra=extra):
+                self.write(CONFIG + extra)
+                code, _, error = run(self.root)
+                self.assertEqual(code, 1)
+                self.assertIn(message, error)
+
+    def test_every_search_exposes_paging_state(self) -> None:
+        self.write(PLAN_CONFIG)
         _, output, _ = run(self.root, "--parents", "ABC-1", "--linked", "ABC-2")
         for request in (*output["requests"], output["mine"], output["follow_on"]):
             with self.subTest(jql=request["queryParams"]["jql"]):
@@ -175,6 +256,12 @@ class PickupTest(unittest.TestCase):
     def test_skill_documents_paging_follow_ons_and_truncation(self) -> None:
         skill = (SCRIPT.parents[1] / "SKILL.md").read_text()
         for phrase in ("nextPageToken", "isLast", "more in Jira", "--parents", "--linked", "follow_on"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, skill)
+
+    def test_skill_documents_the_plan_bucket(self) -> None:
+        skill = (SCRIPT.parents[1] / "SKILL.md").read_text()
+        for phrase in ("epics = [", "placeholder_assignees = [", "### Plan — ", "`plan`", "listed there only"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, skill)
 
