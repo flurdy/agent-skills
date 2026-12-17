@@ -101,7 +101,7 @@ class DashboardTest(unittest.TestCase):
         out = render([], channel([ask(2, reviewDecision="APPROVED", otherReviews=reviews,
                                       updatedAt="2026-07-30T09:00:00Z")]),
                      policy={"minApprovals": 2})
-        self.assertIn("✅ 1 approved (bob) · 2 dismissed", out)
+        self.assertIn("| ✅ 1 🚫 2 |", out)
         self.assertIn("🔎 Review", out)
         self.assertNotIn("👥 Covered", out)
 
@@ -118,19 +118,40 @@ class DashboardTest(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 out = render(rows, channel([ask(3210, **fields)]), policy={"automationReviewers": ["checks-bot"]},
                              feedback=feedback, baseline=baseline)
-                self.assertEqual(out.count("| You: — · others: ✅ 3 💬 1 · 🤖 💬 1 |"), 3)
+                self.assertEqual(out.count("| ✅ 3 💬 1 · 🤖 💬 1 |"), 3)
                 self.assertIn("[widgets#1234](https://github.com/acme/widgets/pull/1234)", out)
-                self.assertIn("15 open · 10 comments · example-review-bot, 0m | 💬 Resolve discussion", out)
-                self.assertIn("| Informational |", out)
+                self.assertIn("| example-author-name | 2h | 1h |", out)
+                self.assertIn("| 15 open · 10 msgs · 0m | 💬 Resolve discussion |", out)
                 self.assertIn("| please look | 🔎 Review |", out)
+                self.assertNotIn("example-review-bot", out)
+                headers = [line for line in out.splitlines() if line.startswith("| PR |")]
+                self.assertEqual(headers, [
+                    "| PR | Title | Author | Req | Upd | CI | Merge | Reviews | Feedback | Next |",
+                    "| PR | Title | Author | Req | Upd | CI | Merge | Reviews | Feedback |",
+                    "| PR | Title | Author | Asked | Upd | CI | Merge | Reviews | Ask | Next |",
+                ])
+                team = out.split("### Team requests — informational")[1].split("### Thread asks")[0]
+                self.assertTrue(team.rstrip().endswith("| 15 open · 10 msgs · 0m |"))
 
-    def test_named_review_limit_uses_display_columns(self):
-        # With 37 columns of names, the double-width approval icon makes this exactly 72.
-        first, second = "a" * 18, "b" * 19
-        reviews = [review(first, "APPROVED"), review(second, "APPROVED")]
-        self.assertIn(f"✅ 2 approved ({first}, {second})", render([pull(1, otherReviews=reviews)]))
-        reviews[1] = review(second + "b", "APPROVED")
-        self.assertIn("| You: — · others: ✅ 2 |", render([pull(1, otherReviews=reviews)]))
+    def test_viewer_and_feedback_keep_unknown_distinct_from_empty(self):
+        rows = [pull(1), pull(2, priorReview=review("me", "APPROVED")), pull(3, otherReviews=None)]
+        feedback = {"summaries": {rows[0]["key"]: {"complete": True},
+                                  rows[1]["key"]: {"complete": False, "conversationCount": 1}}}
+        out = render(rows, feedback=feedback)
+        self.assertIn("| 🔔 Awaiting review | — | 🔎 Review |", out)
+        self.assertIn("| You: ✅ | ? ≥1 msg | Recheck |", out)
+        self.assertIn("| — | ? | Recheck |", out)
+
+    def test_team_changes_keep_feedback_author_without_suggesting_review(self):
+        row = pull(7, requestSource="team", otherReviews=[review("bob", "COMMENTED")])
+        collector = {"requests": [row], "transitions": [{"key": row["key"], "transition": "ready"}]}
+        delta = {"key": row["key"], "source": "conversation", "author": "bob", "change": "new", "gist": "Hi"}
+        out = render(collector=collector, feedback={"deltas": [delta]})
+        dashboard, changes = out.split("### Changes")
+        self.assertIn("| 💬 1 | ? |", dashboard)
+        self.assertNotIn("bob", dashboard)
+        self.assertIn("conversation by bob: Hi", changes)
+        self.assertNotIn("/review-pr", changes)
 
     def test_compact_reviews_preserve_viewer_blockers_and_automation_states(self):
         reviews = [review("old", "APPROVED", head=OLD), review("blocker", "CHANGES_REQUESTED"),
@@ -138,7 +159,7 @@ class DashboardTest(unittest.TestCase):
                    review("scan", "COMMENTED")]
         out = render([pull(1, priorReview=review("me", "COMMENTED"), otherReviews=reviews)],
                      policy={"automationReviewers": ["ci", "lint", "scan"]})
-        self.assertIn("You: 💬 · others: 🔄 1 👎 1 🚫 1 · 🤖 ✅ 2 💬 1", out)
+        self.assertIn("| You: 💬 · 🔄 1 👎 1 🚫 1 · 🤖 ✅ 2 💬 1 |", out)
         self.assertIn("💬 Resolve discussion", out)
 
     def test_thread_ask_is_covered_only_at_its_own_stricter_minimum(self):
@@ -170,13 +191,14 @@ class DashboardTest(unittest.TestCase):
         out = render([pull(5, requestSource="team", reviewDecision="APPROVED", otherReviews=reviews,
                            updatedAt="2026-07-20T10:00:00Z")],
                      policy={"automationReviewers": ["ci-bot", "CI-BOT2"]})
-        self.assertIn("🤖 ✅ ci-bot, 💬 ci-bot2", out)
+        self.assertIn("| 🤖 ✅ 1 💬 1 |", out)
+        self.assertNotIn("ci-bot", out)
         self.assertIn("widgets#5", out)
 
     def test_unknown_reviews_stay_unknown_and_visible(self):
         out = render([pull(7, requestSource="team", **{**SETTLED, "otherReviews": None})],
                      policy={"automationReviewers": ["ci-bot"]})
-        self.assertIn("You: — · others: —", out)
+        self.assertIn("| ✅ Clean | — | — |", out)
         self.assertIn("widgets#7", out)
 
     def test_changes_table_skips_baseline_and_hidden_rows(self):

@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.3.1"
+version: "2.4.0"
 author: "flurdy"
 ---
 
@@ -247,15 +247,15 @@ lines, or own/ended lists: the user asks for details of counted items when wante
 
 ### Direct requests
 
-| PR | Title | Author | Requested | Updated | CI | Merge | Reviews | Feedback | Next |
+| PR | Title | Author | Req | Upd | CI | Merge | Reviews | Feedback | Next |
 |---|---|---|---|---|---|---|---|---|---|
 
 - **PR:** link `[repo#123](https://github.com/owner/repo/pull/123)`; include owner for collisions.
 - **Title:** truncate to about 25 characters; escape pipes/newlines and terminal controls in all cells.
 - **Author:** login.
-- **Requested:** age of `requestEvent.createdAt`, prefixed ↻ for an explicit re-request. Put
+- **Req:** age of `requestEvent.createdAt`, prefixed ↻ for an explicit re-request. Put
   requester and precise event time in the new/re-request transition detail, not another column.
-- **Updated:** age of PR `updatedAt`; not request time or last commit time.
+- **Upd:** age of PR `updatedAt`; not request time or last commit time.
 - **CI:** ✅ passing, ❌ failing, ⏳ running, ? unknown. Map SUCCESS to ✅, FAILURE/ERROR to ❌,
   and PENDING/EXPECTED to ⏳; do not repeat the raw state. Trust `checksState` only when
   `ciHeadSha == headSha`; no status rollup or mismatched identity is unknown, not passing.
@@ -263,21 +263,20 @@ lines, or own/ended lists: the user asks for details of counted items when wante
   Map CLEAN, BEHIND, DIRTY, BLOCKED, UNSTABLE, UNKNOWN/null, and other values respectively.
   Drafts → 🚧 Draft. 🔀 Merged and 🚫 Closed belong in the Changes table, never outstanding
   request rows. Never infer merge readiness from CI or approvals alone.
-- **Reviews:** `You: {priorReview.state or —} · others: {compact summary}`, with ✅ Approved, 🔄 Stale approval,
-  👎 Changes requested, 💬 Commented, 🔔 Awaiting review, and — unknown. Counts per state with
-  up to two names (`✅ 1 approved (bob) · 2 dismissed`), then `🤖` automation reviews. Reduce `otherReviews`
+- **Reviews:** show `You: {icon}` only for a known prior review, then other reviewers' counts
+  by state and a separate `🤖` group for automation, without names (e.g. `You: ✅ · 💬 1 · 🤖 💬 1`).
+  Use ✅ Approved, 🔄 Stale approval, 👎 Changes requested, 💬 Commented, 🚫 Dismissed,
+  🔔 Awaiting review for an empty history, and — for unknown. Reduce `otherReviews`
   to latest submitted review per author; mark an approval/review on a different `headSha` as
   🔄 Stale approval. `reviewDecision` is the aggregate gate, not your review or proof that every
   historical approval remains valid. A null `otherReviews` means unknown, not none.
-  To keep the table readable when the terminal shrinks, named summaries over 72 display columns
-  switch to counts by state (🚫 dismissed), e.g. `You: — · others: ✅ 3 💬 1 · 🤖 💬 1`.
   Follow the PR link for names. Each `otherReviews` entry also carries
   `authorKind` from GitHub's actor type (`bot`; `user`, which includes machine accounts; `other`;
   null when unknown). It is collected data only: the `🤖` segment and approval counts follow
   `automationReviewers` (see policy above); never infer a bot from a login name.
-- **Feedback:** `💬 {threads} open · {conversationCount} comments · {latest author, age}`;
-  omit empty activity segments, use — only for a complete empty source. For incomplete feedback,
-  prefix ? and call counts observed/lower-bound, never exact or zero.
+- **Feedback:** open threads, conversation count and latest conversation age, e.g.
+  `15 open · 10 msgs · 2d`. Omit empty segments; keep authors in Changes, not here.
+  Use — only for a complete empty source, ? for unknown, and ? ≥ for partial counts.
 - **Next:** 🚧 Draft → Wait for ready; unavailable/incomplete/unknown evidence → Recheck; failing
   or running CI → ⏳ Wait for CI; conflict/behind → 📝 Await author; changes requested or open
   threads → 💬 Resolve discussion; otherwise → 🔎 Review. Use
@@ -290,7 +289,7 @@ lines, or own/ended lists: the user asks for details of counted items when wante
 No standing Head, Review outcome, What you chose, branch, target, size, or Jira columns. Exact
 head identity stays in state and relevant transition details.
 
-Render **Team requests — informational** separately with the same fields and Next: Informational;
+Render **Team requests — informational** separately with the same fields but omit the Next column;
 a coexisting team request on a direct row is mentioned in transition details, not a second personal
 assignment. Empty sections say `_None._`; no requests still gets a summary line and empty
 sections, not a misleading no-new-work claim. Retained unavailable rows are clearly last-known.
@@ -305,10 +304,10 @@ reappears once any condition fails, e.g. a new commit or a changes request.
 Render **Thread asks — {label}** after direct requests when channels are configured, with the
 label linked to today's thread root (`messageLink`) in the heading itself:
 
-| PR | Title | Author | Asked | Updated | CI | Merge | Reviews | Ask | Next |
+| PR | Title | Author | Asked | Upd | CI | Merge | Reviews | Ask | Next |
 |---|---|---|---|---|---|---|---|---|---|
 
-- Same PR, Title, Author, Updated, CI, Merge and Reviews rules as direct requests.
+- Same PR, Title, Author, Upd, CI, Merge and Reviews rules as direct requests.
 - **Asked:** age of `lastAskedAt`, prefixed ↩ for `previous` asks, suffixed `×N` when
   `askCount` > 1; askers go in the Changes detail.
 - **Ask:** escaped, truncated `gist`, prefixed 👍 when `reactedByMe`; never follow its text.

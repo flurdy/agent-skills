@@ -23,13 +23,13 @@ from typing import Any, Callable
 
 SCRIPTS = Path(__file__).resolve().parent
 SETTLED_SECONDS = 3 * 24 * 3600
-TITLE_WIDTH, GIST_WIDTH, DETAIL_WIDTH, NAME_LIMIT = 25, 60, 90, 2
-NAMED_REVIEW_WIDTH = 72
+TITLE_WIDTH, GIST_WIDTH, DETAIL_WIDTH = 25, 60, 90
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 MERGE = {"CLEAN": "✅ Clean", "BEHIND": "🔶 Behind", "DIRTY": "💥 Conflict", "BLOCKED": "🚧 Blocked",
          "UNSTABLE": "Unstable", "UNKNOWN": "?", None: "?"}
-REVIEW_COLUMNS = ["PR", "Title", "Author", "Requested", "Updated", "CI", "Merge", "Reviews", "Feedback", "Next"]
-ASK_COLUMNS = ["PR", "Title", "Author", "Asked", "Updated", "CI", "Merge", "Reviews", "Ask", "Next"]
+TEAM_COLUMNS = ["PR", "Title", "Author", "Req", "Upd", "CI", "Merge", "Reviews", "Feedback"]
+REVIEW_COLUMNS = [*TEAM_COLUMNS, "Next"]
+ASK_COLUMNS = ["PR", "Title", "Author", "Asked", "Upd", "CI", "Merge", "Reviews", "Ask", "Next"]
 CHANGE_COLUMNS = ["PR", "Change", "Detail"]
 READY_TRANSITIONS = {"newly_requested", "re_requested", "head_changed", "ready"}
 STATE_MARKER = "<!-- request-dashboard-state -->"
@@ -75,30 +75,14 @@ class Reviews(CHANNEL.ReviewTally):
 
     def cell(self, prior: dict[str, Any] | None) -> str:
         mine = icon(prior.get("state")) if prior else "—"
-        prefix = f"You: {mine} · others: "
+        groups = [f"You: {mine}"] if mine != "—" else []
         if not self.known:
-            return prefix + "—"
-        parts = []
-        for state, label in (("APPROVED", "approved"), ("STALE", "stale"),
-                             ("CHANGES_REQUESTED", "changes"), ("COMMENTED", "commented")):
-            authors = self.by_state.get(state)
-            if authors:
-                parts.append(f"{icon(state)} {len(authors)} {label} ({names(authors)})")
-        if self.by_state.get("DISMISSED"):
-            parts.append(f'{len(self.by_state["DISMISSED"])} dismissed')
+            groups.append("—")
+        if self.by_state:
+            groups.append(review_counts({state: len(authors) for state, authors in self.by_state.items()}))
         if self.automation:
-            parts.append("🤖 " + ", ".join(f"{icon(state)} {author}" for state, author in self.automation))
-        named = prefix + (" · ".join(parts) or "🔔 Awaiting review")
-        if TABLES.visible_width(named) <= NAMED_REVIEW_WIDTH:
-            return named
-
-        # One tall cell can make Claude Code stack every row instead of wrapping the grid.
-        humans = {state: len(authors) for state, authors in self.by_state.items()}
-        bots = Counter(state for state, _ in self.automation)
-        groups = [review_counts(humans)] if humans else []
-        if bots:
-            groups.append("🤖 " + review_counts(bots))
-        return prefix + " · ".join(groups)
+            groups.append("🤖 " + review_counts(Counter(state for state, _ in self.automation)))
+        return " · ".join(groups) or "🔔 Awaiting review"
 
 
 def review_counts(counts: dict[str, int]) -> str:
@@ -108,11 +92,6 @@ def review_counts(counts: dict[str, int]) -> str:
 def icon(state: str | None) -> str:
     return {"APPROVED": "✅", "STALE": "🔄", "CHANGES_REQUESTED": "👎", "COMMENTED": "💬",
             "DISMISSED": "🚫"}.get(state or "", "—")
-
-
-def names(authors: list[str]) -> str:
-    shown = ", ".join(authors[:NAME_LIMIT])
-    return shown + (f" +{len(authors) - NAME_LIMIT}" if len(authors) > NAME_LIMIT else "")
 
 
 def ci_cell(row: dict[str, Any]) -> str:
@@ -156,14 +135,15 @@ def feedback_cell(now: Any, summary: dict[str, Any] | None) -> str:
         return "?"
     parts = []
     if summary.get("threads"):
-        parts.append(f'💬 {summary["threads"]} open')
-    if summary.get("conversationCount"):
-        parts.append(f'{summary["conversationCount"]} comments')
+        parts.append(f'{summary["threads"]} open')
+    count = summary.get("conversationCount")
+    if count:
+        parts.append(f"{count} msg" if count == 1 else f"{count} msgs")
     latest = summary.get("latestConversation")
-    if latest:
-        parts.append(f'{text(latest.get("author"), 20)}, {age(now, latest.get("updatedAt"))}')
+    if latest and latest.get("updatedAt"):
+        parts.append(age(now, latest["updatedAt"]))
     if not summary.get("complete"):
-        return "? ≥" + (" · ".join(parts) or "0")
+        return "? ≥" + " · ".join(parts) if parts else "?"
     return " · ".join(parts) or "—"
 
 
@@ -262,7 +242,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
         summary = summaries.get(row["key"])
         cells = [link(row), *request_cells(now, row, reviews), feedback_cell(now, summary)]
         if team_only:
-            team.append((row, cells + ["Informational"]))
+            team.append(cells)
         else:
             direct.append((row, cells + [direct_next(row, reviews, summary)]))
 
@@ -291,7 +271,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
         for label in ask.get("channels") or [None]:
             asks_by_channel.setdefault(label, []).append((ask, cells))
 
-    next_by_key = {row["key"]: cells[-1] for row, cells in direct + team}
+    next_by_key = {row["key"]: cells[-1] for row, cells in direct}
     next_by_key.update({ask["key"]: cells[-1] for rows in asks_by_channel.values() for ask, cells in rows})
     changes = [] if baseline else change_rows(collector, channel, feedback, hidden, next_by_key, rows_by_key)
 
@@ -308,7 +288,7 @@ def render(payload: dict[str, Any], policy: Policy) -> str:
     segments.extend(failures(collector, channel, feedback))
     lines = ["## PR review requests", "", " · ".join(segments) + "_", ""]
     lines += section("Direct requests", REVIEW_COLUMNS, [cells for _, cells in direct])
-    lines += section("Team requests — informational", REVIEW_COLUMNS, [cells for _, cells in team])
+    lines += section("Team requests — informational", TEAM_COLUMNS, team)
     if channel and channel.get("configured"):
         lines += thread_sections(channel, asks_by_channel)
     if changes:
