@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.3.0"
+version: "2.3.1"
 author: "flurdy"
 ---
 
@@ -230,7 +230,7 @@ Optional policy lives in the enclosing `workspace.json` (private config, never t
 `minApprovals` (default 1, per-repository override keyed as in `scope.repositories`) is the live
 approval count needed for 👥 Covered, for hiding settled rows and for dropping previous thread
 asks; it adds to GitHub's own gate, and a channel's stricter `minApprovals` wins for its asks.
-`automationReviewers` lists logins shown under 🤖 in Reviews and excluded from approval counts.
+`automationReviewers` lists logins grouped under 🤖 in Reviews and excluded from human approval counts.
 Bot-like accounts are often plain users, so automation is never inferred from names or types.
 
 **Tables only.** Apart from section headings, tables and `_None._` placeholders, the only prose
@@ -268,8 +268,10 @@ lines, or own/ended lists: the user asks for details of counted items when wante
   up to two names (`✅ 1 approved (bob) · 2 dismissed`), then `🤖` automation reviews. Reduce `otherReviews`
   to latest submitted review per author; mark an approval/review on a different `headSha` as
   🔄 Stale approval. `reviewDecision` is the aggregate gate, not your review or proof that every
-  historical approval remains valid. A null `otherReviews` means unknown, not none. Bound long
-  summaries; show names/state details in the Changes detail. Each `otherReviews` entry also carries
+  historical approval remains valid. A null `otherReviews` means unknown, not none.
+  To keep the table readable when the terminal shrinks, named summaries over 72 display columns
+  switch to counts by state (🚫 dismissed), e.g. `You: — · others: ✅ 3 💬 1 · 🤖 💬 1`.
+  Follow the PR link for names. Each `otherReviews` entry also carries
   `authorKind` from GitHub's actor type (`bot`; `user`, which includes machine accounts; `other`;
   null when unknown). It is collected data only: the `🤖` segment and approval counts follow
   `automationReviewers` (see policy above); never infer a bot from a login name.

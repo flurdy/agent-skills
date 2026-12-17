@@ -10,6 +10,7 @@ a fresh baseline. Policy comes from the enclosing workspace.json `reviewPolicy`:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -23,6 +24,7 @@ from typing import Any, Callable
 SCRIPTS = Path(__file__).resolve().parent
 SETTLED_SECONDS = 3 * 24 * 3600
 TITLE_WIDTH, GIST_WIDTH, DETAIL_WIDTH, NAME_LIMIT = 25, 60, 90, 2
+NAMED_REVIEW_WIDTH = 72
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 MERGE = {"CLEAN": "✅ Clean", "BEHIND": "🔶 Behind", "DIRTY": "💥 Conflict", "BLOCKED": "🚧 Blocked",
          "UNSTABLE": "Unstable", "UNKNOWN": "?", None: "?"}
@@ -73,8 +75,9 @@ class Reviews(CHANNEL.ReviewTally):
 
     def cell(self, prior: dict[str, Any] | None) -> str:
         mine = icon(prior.get("state")) if prior else "—"
+        prefix = f"You: {mine} · others: "
         if not self.known:
-            return f"You: {mine} · others: —"
+            return prefix + "—"
         parts = []
         for state, label in (("APPROVED", "approved"), ("STALE", "stale"),
                              ("CHANGES_REQUESTED", "changes"), ("COMMENTED", "commented")):
@@ -85,7 +88,21 @@ class Reviews(CHANNEL.ReviewTally):
             parts.append(f'{len(self.by_state["DISMISSED"])} dismissed')
         if self.automation:
             parts.append("🤖 " + ", ".join(f"{icon(state)} {author}" for state, author in self.automation))
-        return f'You: {mine} · others: {" · ".join(parts) or "🔔 Awaiting review"}'
+        named = prefix + (" · ".join(parts) or "🔔 Awaiting review")
+        if TABLES.visible_width(named) <= NAMED_REVIEW_WIDTH:
+            return named
+
+        # One tall cell can make Claude Code stack every row instead of wrapping the grid.
+        humans = {state: len(authors) for state, authors in self.by_state.items()}
+        bots = Counter(state for state, _ in self.automation)
+        groups = [review_counts(humans)] if humans else []
+        if bots:
+            groups.append("🤖 " + review_counts(bots))
+        return prefix + " · ".join(groups)
+
+
+def review_counts(counts: dict[str, int]) -> str:
+    return " ".join(f"{icon(state)} {count}" for state, count in counts.items())
 
 
 def icon(state: str | None) -> str:

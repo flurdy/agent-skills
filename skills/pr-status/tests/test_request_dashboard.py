@@ -105,6 +105,42 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("🔎 Review", out)
         self.assertNotIn("👥 Covered", out)
 
+    def test_long_reviews_keep_status_counts_instead_of_widening_the_table(self):
+        reviews = [review("long-reviewer-one", "APPROVED"), review("example-reviewer-two", "APPROVED"),
+                   review("another-reviewer", "APPROVED"), review("another-reviewer-02", "COMMENTED"),
+                   review("checks-bot", "COMMENTED")]
+        fields = dict(author="example-author-name", title="ABC-12345 Update example entries", otherReviews=reviews)
+        rows = [pull(1234, **fields), pull(1235, requestSource="team", **fields)]
+        summary = {"complete": True, "threads": 15, "conversationCount": 10,
+                   "latestConversation": {"author": "example-review-bot", "updatedAt": NOW}}
+        feedback = {"summaries": {row["key"]: summary for row in rows}}
+        for baseline in (True, False):
+            with self.subTest(baseline=baseline):
+                out = render(rows, channel([ask(3210, **fields)]), policy={"automationReviewers": ["checks-bot"]},
+                             feedback=feedback, baseline=baseline)
+                self.assertEqual(out.count("| You: — · others: ✅ 3 💬 1 · 🤖 💬 1 |"), 3)
+                self.assertIn("[widgets#1234](https://github.com/acme/widgets/pull/1234)", out)
+                self.assertIn("15 open · 10 comments · example-review-bot, 0m | 💬 Resolve discussion", out)
+                self.assertIn("| Informational |", out)
+                self.assertIn("| please look | 🔎 Review |", out)
+
+    def test_named_review_limit_uses_display_columns(self):
+        # With 37 columns of names, the double-width approval icon makes this exactly 72.
+        first, second = "a" * 18, "b" * 19
+        reviews = [review(first, "APPROVED"), review(second, "APPROVED")]
+        self.assertIn(f"✅ 2 approved ({first}, {second})", render([pull(1, otherReviews=reviews)]))
+        reviews[1] = review(second + "b", "APPROVED")
+        self.assertIn("| You: — · others: ✅ 2 |", render([pull(1, otherReviews=reviews)]))
+
+    def test_compact_reviews_preserve_viewer_blockers_and_automation_states(self):
+        reviews = [review("old", "APPROVED", head=OLD), review("blocker", "CHANGES_REQUESTED"),
+                   review("previous", "DISMISSED"), review("ci", "APPROVED"), review("lint", "APPROVED"),
+                   review("scan", "COMMENTED")]
+        out = render([pull(1, priorReview=review("me", "COMMENTED"), otherReviews=reviews)],
+                     policy={"automationReviewers": ["ci", "lint", "scan"]})
+        self.assertIn("You: 💬 · others: 🔄 1 👎 1 🚫 1 · 🤖 ✅ 2 💬 1", out)
+        self.assertIn("💬 Resolve discussion", out)
+
     def test_thread_ask_is_covered_only_at_its_own_stricter_minimum(self):
         approved = {"reviewDecision": "APPROVED", "otherReviews": [review("bob", "APPROVED")]}
         self.assertIn("👥 Covered", render([], channel([ask(2, **approved)])))
