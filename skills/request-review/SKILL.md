@@ -39,9 +39,9 @@ same threads.
 Choose in this order and stop at the first that yields PRs:
 
 1. **Named:** PRs in args, or named in the conversation: use only those
-   (`gh pr view <n> --json url,title`).
+   (`gh pr view <n> --json url,title,headRefName`).
 2. **This session:** a PR created in this session (for example by `/create-pr`) counts as named.
-3. **Current branch:** `gh pr view --json url,title` from the working directory, when a PR exists.
+3. **Current branch:** `gh pr view --json url,title,headRefName` from the working directory, when a PR exists.
 4. **Otherwise ask.** List open PRs and build each URL as
    `https://{host}/{owner}/{repo}/pull/{number}`:
 
@@ -60,9 +60,13 @@ Choose in this order and stop at the first that yields PRs:
 Summary line: the args if given; otherwise derive one under ~60 chars. Strip `feat/`/`fix/`
 prefixes from branch slugs; include a Jira key when the PRs share one.
 
-- **One PR:** a single line: `Review please: {url}. {what it does, one short clause}.`
-- **Several PRs:** the summary line, then one bullet per URL. Prefix bullets with a short repo
-  name (`web`, `api`) only when several repos are involved.
+Ticket: each PR's Jira key, matched by `/[A-Z]+-\d+/` against its branch first, then its title.
+Write it as ` ({KEY})` after the URL; drop that suffix when a PR has no key.
+
+- **One PR:** a single line: `Review please: {url} ({KEY}). {what it does, one short clause}.`
+  For example: `Review please: https://github.com/acme/web/pull/42 (ABC-123). Fixes the login timeout.`
+- **Several PRs:** the summary line, then one bullet per PR, `{url} ({KEY})`. Prefix bullets
+  with a short repo name (`web`, `api`) only when several repos are involved.
 
 Everyday language, no names or @-mentions, no markdown beyond the bullets. Never claim checks,
 plans or reviews you have not seen.
