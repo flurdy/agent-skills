@@ -29,8 +29,12 @@ class BillingEvidenceContractTests(unittest.TestCase):
             "revision",
             "fanout",
             "unknown",
-            "review-subscription-policy",
+            "subscriptionRoutes",
             "subscription login",
+            "authorized: true",
+            "exact and case-sensitive",
+            "current-run confirmation",
+            "modelPolicies",
         ):
             with self.subTest(boundary=boundary):
                 self.assertIn(boundary, text)

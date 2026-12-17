@@ -69,13 +69,12 @@ Omitted effort sends no reasoning setting and omitted cap inherits the profile l
 
 ## Cost and consent
 
-Single routes remain subscription/OAuth-first under the parent skill's policy. A loaded user-owned
-`review-subscription-policy` may name stable Claude or Codex model choices that need no repeated
-billing prompt when the CLI confirms the declared subscription login and no API/BYOK override is
-active. See [`billing-evidence.md`](billing-evidence.md). This preference intentionally survives CLI
-updates and ignores internal helper models; it is not proof of zero incremental cost. Undeclared,
-mismatched and API-backed routes retain current-run disclosure. Panel configuration does not infer billing from
-a provider or model name.
+Prefer subscription/OAuth for direct reviews. Resolve the model first: `subscriptionRoutes` in
+version 1 of `~/.agents/second-opinion/config.json` is a billing preference, not a fallback list.
+For Claude and Codex, the [subscription checker](billing-evidence.md#direct-cli-subscriptions)
+must return `authorized: true` for the exact requested model, with a subscription login and no
+API override. Otherwise obtain current-run confirmation, including for unresolved native defaults.
+This preference does not prove zero incremental cost or authorize panel requests.
 
 Every OpenRouter subset is metered. By default, the panel coordinator binds its exact identities and
 prompt before fresh consent, then executes only the approved subset once. A root-level, user-local

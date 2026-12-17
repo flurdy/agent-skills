@@ -5,7 +5,7 @@ allowed-tools: "Read,Edit(//tmp/**/second-opinion.*/**),Bash(claude -p * --tools
 model-tier: standard
 model: sonnet
 effort: high
-version: "3.15.0"
+version: "3.15.1"
 author: "flurdy"
 ---
 
@@ -94,14 +94,15 @@ are ineligible for `peer`: skip them and report each skipped agent with its rule
 explicitly requested denied agent stops without substitution.
 
 Prefer subscription/OAuth routes for one peer. Treat API-key/BYOK and unknown-cost direct routes as
-metered and obtain current-run consent before invocation. A loaded user-owned
-`review-subscription-policy` may allow named Claude or Codex models without another billing prompt
-when the CLI reports the declared subscription login and no API override is present. This is the
-user's durable billing preference, not proof of zero incremental cost; it never authorizes execution
-scope or fanout. A named panel does not infer billing from a
-provider name. Its configured local routes are the approved local subset; every OpenRouter route is a
-separately metered subset unless an exact user-local `modelPolicies` entry explicitly sets
-`consent: "allow"`.
+metered and obtain current-run consent before invocation. For direct Claude and Codex reviews,
+the checker reads the optional `subscriptionRoutes` allowlists in version 1 of
+`~/.agents/second-opinion/config.json`, not user instructions. See the
+[configuration example](references/billing-evidence.md#direct-cli-subscriptions).
+This preference does not prove zero incremental cost or authorize execution or fanout.
+
+Named panels use their configured local routes, not `subscriptionRoutes`. Every OpenRouter
+route is metered. Only an exact user-local `modelPolicies` entry with `consent: "allow"`
+waives its repeated billing prompt.
 
 For a direct single agent only:
 
@@ -257,19 +258,21 @@ launch, report its `reasons`, and do not substitute another agent. Exit 2 means 
 invalid: launch nothing and report its `policy.error`. PR mode must pass its just-in-time local preflight first;
 an unavailable route is not permission to substitute another provider or cwd.
 
+For direct Claude or Codex, immediately before launch check the exact model string being passed
+(including a literal alias such as `opus`). Skip the billing prompt only if the matching helper
+result says `authorized: true`. Exit 0 or `subscriptionLogin: true` alone is insufficient.
+If the native default is unresolved, the check fails, or authorization is missing or false,
+obtain current-run confirmation before exposure. Never guess a model to satisfy the check.
+Report the route and `policyBasis`, never credential values. Report actual model usage when
+available without treating it as retroactive approval.
+
 ### Claude
 
-Without `--model`, use `opus`; `smart` retains the CLI-native default. Pass any other requested
-model literally, and when effort is explicit, pass it through to Claude Code. Immediately before launch, run
-`~/.agents/skills/second-opinion/scripts/subscription-route-check.py claude {model}`; it uses
-`claude auth status --json` and returns only non-identifying login classification and API override names. A matching loaded subscription policy requires
-`subscriptionLogin: true`, its declared login classification, the requested model in its allowlist,
-and no `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, or Bedrock/Vertex/Foundry
-API override. Report the route and policy provenance, never credential values. If any check fails,
-obtain current-run confirmation. Otherwise run the read-only call below without a
-billing prompt. Model aliases and internal helper models are deliberately outside this stable user
-preference; Claude remains responsible for its subscription behavior. Preserve and report actual
-model usage when available, but do not turn it into another approval list.
+Use the model resolution rules above and, when effort is explicit, pass it through to Claude Code.
+`~/.agents/skills/second-opinion/scripts/subscription-route-check.py claude {model}` checks
+`subscriptionRoutes.claude` and `claude auth status --json` for a logged-in first-party
+`claude.ai` subscription login with no API override (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+`ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`).
 
 ```bash
 claude -p "{assembled_prompt}" {model_flag} {effort_flag} --tools Read,Grep,Glob
@@ -288,12 +291,10 @@ codex exec --sandbox read-only {exec_model_flag} "{assembled_prompt}"
 ```
 
 For `codex exec`, `{exec_model_flag}` is `--model <id>` for an explicit resolved model and empty for
-the native default. A loaded subscription policy may supply its first allowed model when `peer`
-selects Codex and the user did not provide one. Immediately before launch, run
-`~/.agents/skills/second-opinion/scripts/subscription-route-check.py codex {model}`; it requires
-`Logged in using ChatGPT` from `codex login status`, the requested model in the policy allowlist,
-and no `OPENAI_API_KEY`, `CODEX_API_KEY`, or `CODEX_ACCESS_TOKEN` API override. Otherwise obtain
-current-run confirmation. Never print credential values.
+the native default. `subscriptionRoutes.codex` is an allowlist, not a model selector.
+`~/.agents/skills/second-opinion/scripts/subscription-route-check.py codex {model}` requires an
+exact match in that list, `Logged in using ChatGPT` from `codex login status`, and no
+`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, or `CODEX_ACCESS_TOKEN` API override.
 
 ### Gemini
 

@@ -43,9 +43,10 @@ You can choose a direct route explicitly with `--agent claude`, `--agent codex`,
 CLI's model defaults. An explicit `--model <id>` overrides this; use `--model smart` to retain the
 Claude CLI-native default. Direct Claude routes accept `--effort low|medium|high|xhigh|max`; omitted
 effort retains the Claude CLI-native setting. Codex and Gemini do not accept this direct flag.
-A loaded user-owned subscription policy can allow Claude `opus`/`fable` or Codex
-`sol`/`astra` choices without repeated billing prompts after the CLI confirms its subscription
-login and no API override is present.
+
+For direct Claude or Codex reviews, `subscriptionRoutes` can save a repeated billing prompt.
+The requested model must match exactly, the CLI must confirm a subscription login, and no
+API override may be active. Otherwise the skill asks for current-run confirmation.
 
 Examples:
 
@@ -118,14 +119,15 @@ OpenRouter routes live in:
 
 The configuration contains route identities, `quorum`/`consensusQuorum` thresholds, optional
 profile/route `enabled` switches, limits, and optional user-local consent policies—not credentials.
-OpenRouter uses exact-model `modelPolicies`. Stable local subscription preferences belong in
-loaded user instructions under `review-subscription-policy`; see
-[billing-evidence.md](references/billing-evidence.md). The skill never creates that declaration. Disabled profiles fail when selected; disabled routes remain visible but are not run or
-counted. See
+In this version 1 file, `subscriptionRoutes` lists direct CLI preferences; `modelPolicies`
+controls OpenRouter spend separately. See the [Claude and Codex JSON example](references/billing-evidence.md#direct-cli-subscriptions).
+The skill never creates either policy. Disabled profiles fail when selected; disabled routes
+remain visible but are not run or counted. See
 [review-panels.md](references/review-panels.md) for the supported schema, built-ins, per-route
 model/effort overrides, and limits.
 
-After editing that file, run `/second-opinion check-config`. It reports each profile as valid,
+After editing panels, run `/second-opinion check-config`. This checks panels, not direct CLI
+subscription authorization. It reports each profile as valid,
 invalid or disabled, its routes with availability and OpenRouter consent basis, whether its
 thresholds are reachable on this machine, and `modelPolicies` entries no profile uses. It does not
 check that a model still exists; use `/model-update-check` for that.

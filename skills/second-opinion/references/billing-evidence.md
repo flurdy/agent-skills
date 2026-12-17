@@ -2,7 +2,7 @@
 
 **Status:** Pi policy evidence is available through a read-only extension tool and the native
 `delegate-work` adapter may use it under the bounded procedure below. Direct local reviews may use
-a stable loaded user-owned subscription preference; API/BYOK and named-panel gates remain in force.
+the user's `subscriptionRoutes` preference; API/BYOK and named-panel gates remain in force.
 This reference owns the shared consumption boundary; the Pi router owns its policy parser and
 producer API. Do not copy policy parsing into skill prose or invent a second billing file.
 
@@ -99,31 +99,52 @@ post-exposure identity cannot retroactively authorize the first request.
   mismatch stops later fanout but cannot retroactively authorize the first request. Keep unknown
   or unsupported conditions on the current-run confirmation path. A future subagent-owned,
   digest-bound launch preflight would be stronger, but is not required to use this bounded adapter.
-- **Subscription CLI routes:** a user-owned declaration loaded through the runtime's normal
-  user instructions is sufficient because this is a durable billing preference, not an executable
-  attestation. Keep it stable and human-readable:
-
-  ```yaml
-  review-subscription-policy:
-    claude:
-      login: claude.ai
-      models: [opus, fable]
-    codex:
-      login: ChatGPT
-      models: [gpt-5.6-sol, gpt-6-astra]
-  ```
-
-  Immediately before a declared route, run the bounded
-  `scripts/subscription-route-check.py claude|codex <model>` helper. It verifies the subscription login
-  without exposing account identifiers: `claude auth status --json` must report a logged-in `claude.ai` first-party route,
-  or `codex login status` must report `Logged in using ChatGPT`. The respective API key/token,
-  base URL and cloud-provider override variables must be absent. A matching requested model then
-  runs without another billing prompt. Missing/mismatched evidence still asks once for the current
-  run. Model aliases, CLI upgrades, and internal helper models do not invalidate this preference.
-  This declaration accepts normal subscription-route behavior but does not prove zero incremental
-  cost, authorize API/BYOK routes, or expand execution/fanout. Never infer or persist it automatically.
 - **Existing panels:** preserve exact OpenRouter policies, prompt/panel/subset digests and named
   local-panel authorization. This prototype does not reinterpret those contracts.
+
+## Direct CLI subscriptions
+
+For direct Claude and Codex reviews, the user can add `subscriptionRoutes` to
+`~/.agents/second-opinion/config.json`. Example for a new file (replace the illustrative
+model names with the exact CLI choices you accept). For an existing file, keep its
+`profiles`, `modelPolicies` and other settings intact.
+
+```json
+{
+  "version": 1,
+  "profiles": {},
+  "subscriptionRoutes": {
+    "claude": ["opus", "fable"],
+    "codex": ["gpt-5.6-sol", "gpt-6-astra"]
+  }
+}
+```
+
+Each configured CLI list contains 1–8 distinct strings. Matching is exact and case-sensitive:
+`opus` allows the literal alias, not a resolved version, and `sol` does not match `gpt-5.6-sol`.
+No wildcards or family matching. The helper checks the requested model, not a CLI version,
+internal helper models or the identity eventually served. Neither the list order nor user
+instructions select a model for the checker.
+
+Immediately before launch run `scripts/subscription-route-check.py claude|codex <model>`
+with the chosen CLI and model. The helper checks the subscription login and rejects any
+nonempty override below for that CLI:
+
+| CLI | Required login | API override variables |
+|---|---|---|
+| Claude | `claude auth status --json`: `loggedIn: true`, `authMethod: "claude.ai"`, `apiProvider: "firstParty"` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` |
+| Codex | `codex login status`: exactly `Logged in using ChatGPT` after trimming combined stdout and stderr | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` |
+
+Only `authorized: true` for the requested route and model waives the repeated billing prompt.
+It requires `policyBasis: "configured"`, exact membership and `subscriptionLogin: true`.
+A missing or invalid list, unlisted or unresolved model, failed login, override, or failed
+helper requires current-run confirmation before exposure. Report override names only, never
+values. A successful exit alone is not approval.
+
+This preference accepts ordinary CLI subscription behavior, including possible usage credits.
+It does not prove zero incremental cost, permit API/BYOK use, authorize fanout or change panel
+consent. Only `modelPolicies` governs pre-approval of exact OpenRouter identities. Never infer
+or persist either preference automatically.
 
 Official Claude references: [authentication](https://code.claude.com/docs/en/authentication),
 [model configuration](https://code.claude.com/docs/en/model-config), and

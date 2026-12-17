@@ -62,7 +62,13 @@ done
 for setting in effectiveMaxOutputTokens effectiveEffort maxOutputTokensTotal; do
   grep -Fq "$setting" "$SKILL" || fail "consent disclosure omits $setting"
 done
-for invariant in 'review-subscription-policy' 'claude auth status --json' 'Logged in using ChatGPT' 'API override' 'billing prompt'; do
+for file in "$SKILL" "$README" "$REFERENCE" "$ROOT/skills/second-opinion/references/billing-evidence.md"; do
+  for setting in '~/.agents/second-opinion/config.json' 'subscriptionRoutes' 'modelPolicies' 'current-run confirmation'; do
+    grep -Fq -- "$setting" "$file" || fail "missing billing setting $setting in $file"
+  done
+  ! grep -Fq -- 'review-subscription-policy' "$file" || fail "obsolete subscription declaration in $file"
+done
+for invariant in 'authorized: true' 'claude auth status --json' 'Logged in using ChatGPT' 'API override' 'OPENAI_BASE_URL' 'billing prompt'; do
   grep -Fq -- "$invariant" "$SKILL" || fail "missing stable subscription policy invariant: $invariant"
 done
 for brittle in 'direct-route.py' 'cliPath' 'cliVersion' 'allowedModelUsage'; do
