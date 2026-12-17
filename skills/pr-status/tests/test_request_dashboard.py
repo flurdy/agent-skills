@@ -95,6 +95,16 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("widgets#1", out)
         self.assertIn("🔎 Review", out)
 
+    def test_merge_icons_distinguish_drafts_and_keep_next_actions(self):
+        cases = [("CLEAN", "✅"), ("BEHIND", "⏪"), ("DIRTY", "💥"), ("BLOCKED", "🚧"),
+                 ("UNSTABLE", "🟠"), ("UNKNOWN", "❓"), (None, "❓"), ("CHECKING", "⏳")]
+        for state, symbol in cases:
+            with self.subTest(state=state):
+                self.assertEqual(DASHBOARD.merge_cell({"mergeState": state}), symbol)
+        out = render([pull(1, isDraft=True, mergeState="BLOCKED"), pull(2, mergeState="BEHIND")])
+        self.assertIn("| 📝 | 🔔 Awaiting review | — | Wait for ready |", out)
+        self.assertIn("| ⏪ | 🔔 Awaiting review | — | 📝 Await author |", out)
+
     def test_dismissed_approvals_are_shown_with_live_count(self):
         reviews = [review("bob", "APPROVED"), review("carol", "DISMISSED"), review("erin", "DISMISSED"),
                    review("bob", "COMMENTED", at="2026-07-21T10:00:00Z")]
@@ -118,7 +128,7 @@ class DashboardTest(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 out = render(rows, channel([ask(3210, **fields)]), policy={"automationReviewers": ["checks-bot"]},
                              feedback=feedback, baseline=baseline)
-                self.assertEqual(out.count("| ✅ 3 💬 1 · 🤖 💬 1 |"), 3)
+                self.assertEqual(out.count("| ✅ 3 💬 1 · 🤖 |"), 3)
                 self.assertIn("[widgets#1234](https://github.com/acme/widgets/pull/1234)", out)
                 self.assertIn("| example-author-name | 2h | 1h |", out)
                 self.assertIn("| 15 open · 10 msgs · 0m | 💬 Resolve discussion |", out)
@@ -186,6 +196,14 @@ class DashboardTest(unittest.TestCase):
         partial["channels"][0]["complete"] = False
         self.assertIn("_? Incomplete fetch._", render([], partial))
 
+    def test_comment_only_bots_use_robot_shorthand(self):
+        policy = {"automationReviewers": ["ci", "lint"]}
+        comments = [review("ci", "COMMENTED"), review("lint", "COMMENTED")]
+        self.assertIn("| 🤖 |", render([pull(1, otherReviews=comments[:1])], policy=policy))
+        self.assertIn("| 🤖 2 |", render([pull(1, otherReviews=comments)], policy=policy))
+        changes = [review("ci", "CHANGES_REQUESTED")]
+        self.assertIn("| 🤖 👎 1 |", render([pull(1, otherReviews=changes)], policy=policy))
+
     def test_automation_reviewers_are_marked_and_do_not_count(self):
         reviews = [review("ci-bot", "APPROVED"), review("ci-bot2", "COMMENTED")]
         out = render([pull(5, requestSource="team", reviewDecision="APPROVED", otherReviews=reviews,
@@ -198,7 +216,7 @@ class DashboardTest(unittest.TestCase):
     def test_unknown_reviews_stay_unknown_and_visible(self):
         out = render([pull(7, requestSource="team", **{**SETTLED, "otherReviews": None})],
                      policy={"automationReviewers": ["ci-bot"]})
-        self.assertIn("| ✅ Clean | — | — |", out)
+        self.assertIn("| ✅ | — | — |", out)
         self.assertIn("widgets#7", out)
 
     def test_changes_table_skips_baseline_and_hidden_rows(self):

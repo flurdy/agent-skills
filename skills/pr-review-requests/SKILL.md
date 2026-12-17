@@ -5,7 +5,7 @@ allowed-tools: "Bash(python3 ~/.agents/skills/pr-review-requests/scripts/request
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.4.0"
+version: "2.4.1"
 author: "flurdy"
 ---
 
@@ -259,12 +259,14 @@ lines, or own/ended lists: the user asks for details of counted items when wante
 - **CI:** ✅ passing, ❌ failing, ⏳ running, ? unknown. Map SUCCESS to ✅, FAILURE/ERROR to ❌,
   and PENDING/EXPECTED to ⏳; do not repeat the raw state. Trust `checksState` only when
   `ciHeadSha == headSha`; no status rollup or mismatched identity is unknown, not passing.
-- **Merge:** ✅ Clean; 🔶 Behind; 💥 Conflict; 🚧 Blocked; Unstable; ? unknown; or Checking.
+- **Merge:** one icon only. ✅ Clean; ⏪ Behind; 💥 Conflict; 🚧 Blocked; 🟠 Unstable; ❓ Unknown; ⏳ Checking.
   Map CLEAN, BEHIND, DIRTY, BLOCKED, UNSTABLE, UNKNOWN/null, and other values respectively.
-  Drafts → 🚧 Draft. 🔀 Merged and 🚫 Closed belong in the Changes table, never outstanding
+  📝 Draft overrides all merge states. 🔀 Merged and 🚫 Closed belong in the Changes table, never outstanding
   request rows. Never infer merge readiness from CI or approvals alone.
 - **Reviews:** show `You: {icon}` only for a known prior review, then other reviewers' counts
-  by state and a separate `🤖` group for automation, without names (e.g. `You: ✅ · 💬 1 · 🤖 💬 1`).
+  by state and a separate `🤖` group for automation, without names (e.g. `You: ✅ · 💬 1 · 🤖`).
+  If bots only commented, show `🤖` for one bot or `🤖 2` for two. Otherwise keep explicit
+  bot states and counts, including comments in mixed groups (e.g. `🤖 ✅ 1 💬 2`).
   Use ✅ Approved, 🔄 Stale approval, 👎 Changes requested, 💬 Commented, 🚫 Dismissed,
   🔔 Awaiting review for an empty history, and — for unknown. Reduce `otherReviews`
   to latest submitted review per author; mark an approval/review on a different `headSha` as
@@ -277,7 +279,7 @@ lines, or own/ended lists: the user asks for details of counted items when wante
 - **Feedback:** open threads, conversation count and latest conversation age, e.g.
   `15 open · 10 msgs · 2d`. Omit empty segments; keep authors in Changes, not here.
   Use — only for a complete empty source, ? for unknown, and ? ≥ for partial counts.
-- **Next:** 🚧 Draft → Wait for ready; unavailable/incomplete/unknown evidence → Recheck; failing
+- **Next:** 📝 Draft → Wait for ready; unavailable/incomplete/unknown evidence → Recheck; failing
   or running CI → ⏳ Wait for CI; conflict/behind → 📝 Await author; changes requested or open
   threads → 💬 Resolve discussion; otherwise → 🔎 Review. Use
   📝 Await author only when the bounded feedback evidence shows an unresolved reviewer request

@@ -25,8 +25,8 @@ SCRIPTS = Path(__file__).resolve().parent
 SETTLED_SECONDS = 3 * 24 * 3600
 TITLE_WIDTH, GIST_WIDTH, DETAIL_WIDTH = 25, 60, 90
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-MERGE = {"CLEAN": "✅ Clean", "BEHIND": "🔶 Behind", "DIRTY": "💥 Conflict", "BLOCKED": "🚧 Blocked",
-         "UNSTABLE": "Unstable", "UNKNOWN": "?", None: "?"}
+MERGE = {"CLEAN": "✅", "BEHIND": "⏪", "DIRTY": "💥", "BLOCKED": "🚧",
+         "UNSTABLE": "🟠", "UNKNOWN": "❓", None: "❓"}
 TEAM_COLUMNS = ["PR", "Title", "Author", "Req", "Upd", "CI", "Merge", "Reviews", "Feedback"]
 REVIEW_COLUMNS = [*TEAM_COLUMNS, "Next"]
 ASK_COLUMNS = ["PR", "Title", "Author", "Asked", "Upd", "CI", "Merge", "Reviews", "Ask", "Next"]
@@ -81,7 +81,11 @@ class Reviews(CHANNEL.ReviewTally):
         if self.by_state:
             groups.append(review_counts({state: len(authors) for state, authors in self.by_state.items()}))
         if self.automation:
-            groups.append("🤖 " + review_counts(Counter(state for state, _ in self.automation)))
+            bots = Counter(state for state, _ in self.automation)
+            if bots.keys() == {"COMMENTED"}:
+                groups.append("🤖" if bots["COMMENTED"] == 1 else f'🤖 {bots["COMMENTED"]}')
+            else:
+                groups.append("🤖 " + review_counts(bots))
         return " · ".join(groups) or "🔔 Awaiting review"
 
 
@@ -102,8 +106,8 @@ def ci_cell(row: dict[str, Any]) -> str:
 
 def merge_cell(row: dict[str, Any]) -> str:
     if row.get("isDraft"):
-        return "🚧 Draft"
-    return MERGE.get(row.get("mergeState"), "Checking")
+        return "📝"
+    return MERGE.get(row.get("mergeState"), "⏳")
 
 
 def age(now: Any, value: Any) -> str:

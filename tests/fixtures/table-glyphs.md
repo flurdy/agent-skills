@@ -4,5 +4,7 @@
 | pruned | 🔶 keep? | 🔄 Stale approval |
 | ✅ here | — | 🚫 Closed |
 | pruned | 📦 safe | 📝 Await author |
-| ✅ here | 🔶 keep? | 🔶 Behind |
+| ✅ here | 🔶 keep? | ⏪ Behind |
+| 📝 Draft | 🚧 Blocked | 🟠 Unstable |
+| ❓ Unknown | ⏳ Checking | 🤖 |
 | pruned | — | ⏳ hold |

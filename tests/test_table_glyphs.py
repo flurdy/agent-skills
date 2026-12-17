@@ -14,7 +14,8 @@ SKILLS = ROOT / "skills"
 EXPECTED = {
     "handoffs/SKILL.md": ("`pruned`", "`📦 safe`", "`🔶 keep?`"),
     "handoffs/REFERENCE.md": ("`pruned`", "`📦 safe`", "`🔶 keep?`"),
-    "pr-review-requests/SKILL.md": ("🔶 Behind", "🔄 Stale approval", "🚫 Closed", "📝 Await author"),
+    "pr-review-requests/SKILL.md": ("⏪ Behind", "📝 Draft", "🚧 Blocked", "🟠 Unstable", "❓ Unknown",
+                                    "🔄 Stale approval", "🚫 Closed", "📝 Await author"),
     "landscape/SKILL.md": ("🔶 diverged",),
     "wrap-up/SKILL.md": ("🔶 diverged", "🚫 closed-unmerged"),
     "ready-to-merge/SKILL.md": ("✅ / 🔶 / —", "🔶 none"),
