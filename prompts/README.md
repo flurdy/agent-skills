@@ -14,6 +14,7 @@ Shared slash-command templates for Pi and Claude Code, installed by `make apply`
 - [`/discuss <question>`](discuss.md) — inspect and research without changing files or external state
 - [`/draft-message <context-or-rough-draft>`](draft-message.md) — draft a concise workplace message without posting it
 - [`/find-skill <topic or partial name>`](find-skill.md) — find skills available in this session without running them
+- [`/pi-models`](pi-models.md) — show local Pi and `pl` defaults, scoped models, router tiers and second-opinion profiles using the [ai-tools `pi-models` CLI](https://github.com/flurdy/ai-tools/tree/main/pi/models) on `PATH`; run the CLI directly to avoid a model turn
 - [`/plain <topic-or-text>`](plain.md) — explain a topic clearly for a smart non-specialist
 - [`/quota`](quota.md) — report Codex and Claude usage windows plus OpenRouter account credits, via the independent ai-tools `codex-quota`, `claude-quota` and `openrouter-quota` helpers
 - [`/recheck-state [bead | owner/repo#PR]`](recheck-state.md) — recheck already-selected work against fresh Git, Beads, PR and exact-revision CI state; read-only, no builds or sync
