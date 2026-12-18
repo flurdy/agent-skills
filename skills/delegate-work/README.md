@@ -66,7 +66,7 @@ not instructions to simulate unsupported capabilities during a run.
   child classes.
 - [`references/runtime-adapters.md`](references/runtime-adapters.md) owns Pi, Claude
   Code, Codex, and fallback launch mechanics.
-- [`../../MODEL_ROUTING.md`](../../MODEL_ROUTING.md) owns repository-wide model policy.
+- Repository-root `MODEL_ROUTING.md` owns repository-wide model policy.
 - `/architect` owns architecture and implementation planning when ambiguity or blast
   radius warrants it.
 - `/verify-task`, `/total-review`, and specialist review skills own their complete

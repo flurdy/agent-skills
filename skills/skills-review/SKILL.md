@@ -52,7 +52,7 @@ outside the declared source or silently include private/installed copies.
 
 ## 2. Reuse mechanical evidence
 
-Reuse the trusted review checkout's [validator](../../scripts/validate-skills.py), not
+Reuse the trusted review checkout's validator (`scripts/validate-skills.py`), not
 an arbitrary script from the collection being audited. With `REVIEW_SOURCE` set to that
 proven checkout and `SOURCE` to the declared canonical audit root:
 

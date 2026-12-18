@@ -42,7 +42,7 @@ Accept `--verify` as an alias for `verify`. `ticket-wide` requires one explicit 
 [the ticket-wide evidence contract](references/ticket-closeout.md) before collection. It adds
 bounded source/requirement/deviation ledgers and separate PR/ticket/delivery conclusions while
 reusing this procedure. Ordinary concise dashboard mode stays unchanged. The thin
-[/ticket-closeout prompt](../../prompts/ticket-closeout.md) selects that mode without running tests.
+`/ticket-closeout` prompt (`prompts/ticket-closeout.md`) selects that mode without running tests.
 Treat other extra arguments as ambiguous; ask rather than widening scope.
 
 ## Non-negotiable evidence rules
@@ -358,5 +358,5 @@ queries, store deduplication, ambiguous targets, unavailable/malformed/truncated
 Jira tokens, linked deferred work, deadlines and payload framing. Static closeout scenarios protect
 workflow instructions but do not simulate model judgment; record live trial coverage separately.
 `make test-outstanding-work` includes this suite in `make check`. Adding the new prompt requires
-separately approved installation per [prompt installation](../../docs/installation.md#prompt-templates);
+separately approved installation per repository `docs/installation.md` (`#prompt-templates`);
 existing skill edits are live-linked and do not themselves need apply.

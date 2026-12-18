@@ -42,5 +42,7 @@ below. Already-generated edits are not upgraded by a model switch.
 Loading this skill requests a route; it neither proves a model switch nor enforces
 anything before writes, and it is not a capability floor. Respect runtime spend and
 manual-selection controls; do not edit routing configuration or launch another model
-to force a route. See [model routing](../../MODEL_ROUTING.md) for client behavior,
-including Pi's first-route downgrade limitation.
+to force a route. In Pi, nested skill runs block downshifts, but the first routed skill
+can still replace a stronger session model; Claude Code reads native `model:`/`effort`
+(omitted here so it rides the session model), and Codex uses its own configuration
+(repo-root `MODEL_ROUTING.md`).

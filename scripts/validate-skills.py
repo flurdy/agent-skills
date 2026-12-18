@@ -7,7 +7,7 @@ import argparse
 import re
 import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 REQUIRED_FIELDS = (
@@ -181,16 +181,60 @@ def relative_link_path(target: str) -> str:
     return unquote(target.split("#", 1)[0].split("?", 1)[0])
 
 
+def climbs_above_skills_root(markdown_rel_to_skills: Path, relative: str) -> bool:
+    """True when lexical traversal climbs above skills/ (breaks through symlink installs)."""
+    depth = len(markdown_rel_to_skills.parent.parts)
+    for part in PurePosixPath(relative).parts:
+        if part in ("", "."):
+            continue
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return True
+        else:
+            depth += 1
+    return False
+
+
 def validate_link_target(target: str, markdown: Path, root: Path, line_number: int) -> str:
     target = link_destination(target)
     relative = relative_link_path(target)
     if not relative:
         return ""
+    resolved_root = root.resolve()
     resolved = (markdown.parent / relative).resolve()
     try:
-        resolved.relative_to(root.resolve())
+        resolved.relative_to(resolved_root)
     except ValueError:
         return f"{markdown}:{line_number}: relative link escapes repository: {target}"
+
+    skills_root = (resolved_root / "skills").resolve()
+    try:
+        markdown_rel_to_skills = markdown.resolve().relative_to(skills_root)
+    except ValueError:
+        markdown_rel_to_skills = None
+
+    if markdown_rel_to_skills is not None and len(markdown_rel_to_skills.parts) >= 2:
+        if climbs_above_skills_root(markdown_rel_to_skills, relative):
+            return (
+                f"{markdown}:{line_number}: relative link escapes installed skills directory: "
+                f"{target}"
+            )
+        try:
+            target_parts = resolved.relative_to(skills_root).parts
+        except ValueError:
+            return (
+                f"{markdown}:{line_number}: relative link escapes installed skills directory: "
+                f"{target}"
+            )
+        if not target_parts or (
+            len(target_parts) == 1 and not (skills_root / target_parts[0]).is_dir()
+        ):
+            return (
+                f"{markdown}:{line_number}: relative link escapes installed skills directory: "
+                f"{target}"
+            )
+
     if not resolved.exists():
         return f"{markdown}:{line_number}: broken relative link: {target}"
     return ""

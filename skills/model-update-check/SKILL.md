@@ -21,8 +21,10 @@ Audit model configuration and propose coordinated migrations without changing it
 - `~/.pi/agent/pi-spend-billing-policy.json`: exact, effective-dated billing coverage.
 
 This skill owns discovery, assessment and preview; configuration application happens only through the separately approved `apply` workflow below. It never switches models, upgrades packages, repairs authentication or runs inference. A newer date or similar name never proves
-role compatibility. Read [MODEL_ROUTING.md](../../MODEL_ROUTING.md); the tiers are `economy`,
-`standard`, `premium`, with effort independent of capability.
+role compatibility. Shared tiers are `economy` (deterministic/low-risk), `standard` (default
+workflows and bounded coding), and `premium` (high-judgment or costly-mistake work), with
+`effort` (`low`, `medium`, `high`, `xhigh`) independent of capability; runtime configuration owns
+exact model IDs, fallbacks, auth, metered status, and spend consent (repo-root `MODEL_ROUTING.md`).
 
 ## Usage
 

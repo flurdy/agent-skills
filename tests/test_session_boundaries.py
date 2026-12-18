@@ -319,7 +319,9 @@ class SessionBoundaries(unittest.TestCase):
 
     def test_routing_uses_current_authority_and_no_brand_taxonomy(self):
         text = skill("model-update-check")
-        self.assertIn("../../MODEL_ROUTING.md", text)
+        self.assertNotIn("../../MODEL_ROUTING.md", text)
+        self.assertIn("MODEL_ROUTING.md", text)
+        self.assertIn("independent of capability", text)
         for tier in ("economy", "standard", "premium"):
             self.assertIn(tier, text)
         for obsolete in ("cheap bulk", "focused/advanced", "Luna/Terra/Sol", "Haiku/Sonnet/Fable/Opus"):

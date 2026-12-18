@@ -90,8 +90,8 @@ credentials or standing policy are not execution consent for historical prompt e
   repetition as weaker evidence. Preserve candidate IDs so grouping can be checked.
 - The collector has already deduplicated normalized text **after redaction**; frequencies can
   combine prompts differing only in redacted values. Never call them byte-identical originals.
-- Read the owning repository's [prompt catalogue](../../prompts/README.md) and
-  [skill catalogue](../README.md). Compare only relevant definitions; do not read arbitrary projects
+- Read the owning repository's prompt catalogue (`prompts/README.md`) and
+  skill catalogue (`skills/README.md`). Compare only relevant definitions; do not read arbitrary projects
   or private overlays. A user-selected additional catalogue requires its own scope.
 - Mark `already covered`, `partial overlap` or `new pattern`. Existing commands/skills should win
   over near-duplicate proposals. Describe a useful refinement rather than duplicating them.

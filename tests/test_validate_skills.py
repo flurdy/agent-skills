@@ -368,6 +368,82 @@ class ValidateSkillsTest(unittest.TestCase):
         )
         self.assert_error_contains("broken relative link: MISSING.md")
 
+    def test_installed_skill_link_escaping_skills_directory_fails(self) -> None:
+        (self.root / "MODEL_ROUTING.md").write_text("# Routing\n", encoding="utf-8")
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(
+            VALID_SKILL.replace("REFERENCE.md", "../../MODEL_ROUTING.md"),
+            encoding="utf-8",
+        )
+        self.assert_error_contains(
+            "relative link escapes installed skills directory: ../../MODEL_ROUTING.md"
+        )
+
+    def test_nested_skill_reference_escaping_skills_directory_fails(self) -> None:
+        (self.root / "MODEL_ROUTING.md").write_text("# Routing\n", encoding="utf-8")
+        refs = self.root / "skills" / "alpha" / "references"
+        refs.mkdir()
+        (refs / "doc.md").write_text(
+            "See [routing](../../../MODEL_ROUTING.md).\n", encoding="utf-8"
+        )
+        self.assert_error_contains(
+            "relative link escapes installed skills directory: ../../../MODEL_ROUTING.md"
+        )
+
+    def test_installed_skill_link_to_uninstalled_catalog_fails(self) -> None:
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(
+            VALID_SKILL.replace("REFERENCE.md", "../README.md"),
+            encoding="utf-8",
+        )
+        self.assert_error_contains(
+            "relative link escapes installed skills directory: ../README.md"
+        )
+
+    def test_installed_skill_link_climbing_above_skills_and_reentering_fails(self) -> None:
+        self.add_skill("beta")
+        self.write_catalog(
+            self.topic("Fixtures", "alpha | A valid fixture skill", "beta | Second")
+        )
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(
+            VALID_SKILL.replace("REFERENCE.md", "../../skills/beta/SKILL.md"),
+            encoding="utf-8",
+        )
+        self.assert_error_contains(
+            "relative link escapes installed skills directory: ../../skills/beta/SKILL.md"
+        )
+
+    def test_installed_skill_link_to_sibling_skill_passes_and_missing_sibling_is_broken(self) -> None:
+        self.add_skill("beta")
+        self.write_catalog(
+            self.topic("Fixtures", "alpha | A valid fixture skill", "beta | Second")
+        )
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(
+            VALID_SKILL.replace("REFERENCE.md", "../beta/SKILL.md"),
+            encoding="utf-8",
+        )
+        self.assertEqual([], self.errors())
+
+        path.write_text(
+            VALID_SKILL.replace("REFERENCE.md", "../missing/SKILL.md"),
+            encoding="utf-8",
+        )
+        self.assert_error_contains("broken relative link: ../missing/SKILL.md")
+
+    def test_repo_only_skills_catalog_can_link_to_repo_root(self) -> None:
+        (self.root / "MODEL_ROUTING.md").write_text("# Routing\n", encoding="utf-8")
+        readme = self.root / "skills" / "README.md"
+        readme.write_text(
+            VALID_README.replace(
+                "See the repository model-routing policy.",
+                "See [`MODEL_ROUTING.md`](../MODEL_ROUTING.md).",
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual([], self.errors())
+
     def write_jira_read(self, body: str, contract: bool = True) -> None:
         if contract:
             self.add_skill("pr-status")

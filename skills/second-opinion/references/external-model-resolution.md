@@ -90,5 +90,5 @@ can still run approved local routes with honest quorum/consensus degradation.
 - Gemini CLI documents `--model` but no portable effort option:
   <https://geminicli.com/docs/cli/configuration/>.
 - OpenRouter reasoning controls and per-model discovery: <https://openrouter.ai/docs/guides/best-practices/reasoning-tokens>.
-- Repository routing policy: [`MODEL_ROUTING.md`](../../../MODEL_ROUTING.md).
+- Repository routing policy: repository-root `MODEL_ROUTING.md`.
 - Panel schema and execution: [review-panels.md](review-panels.md).
