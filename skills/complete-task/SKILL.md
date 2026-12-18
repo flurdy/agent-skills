@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-select:*),Bash(~/.a
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.3.2"
+version: "2.3.3"
 author: "flurdy"
 ---
 
@@ -285,13 +285,15 @@ Then release this task's worktree scopes (Pi only) and continue to §6a.
 #### Release task scopes (Pi only)
 
 Only after this run's fully verified trunk-mode close succeeds, and before §6a, call the native
-`release_scopes` tool once with no arguments when it is available. It returns this session's worktree
-leases to lazy mode after its own dirty-worktree check, keeping exact-file grants, so the next bead
-can take a different member. Never pass `allowDirty`; only the user can decide to leave uncommitted
-changes unprotected. On a refusal (dirty, busy or ineligible), report it with the leases it retained
-and continue: do not retry, work around it, or reopen the bead. If the tool is unavailable (another
-harness or an older session-mode), release nothing and report that leases remain held until the user
-runs `/lazy` or `/plan`.
+`release_scopes` tool once with no arguments when it is available. Report the actual receipt:
+
+- **Released:** report the released roots. Pi returns to lazy mode and keeps exact-file grants.
+  A dirty worktree is a warning, not a refusal. Name every root in `dirty` and explain that
+  uncommitted changes remain on disk untouched and other sessions can now acquire those worktrees.
+  Do not attribute the changes to anyone.
+- **Refused:** report the reason and that all leases remain held, including when an older guard
+  refuses dirty worktrees. Name retained roots when known; do not retry, work around it, or reopen the bead.
+- **Unavailable:** release nothing and report that leases remain held until the user runs `/lazy` or `/plan`.
 
 Detached mode, PR mode, **Close the bead anyway**, deferred-verification closures, snoozes and failed
 or uncertain closes skip this release. The tracker close itself never releases source authority.
@@ -368,7 +370,7 @@ Retain the applicable delivery details:
   verification deferred in <id>**, **original deferred until <date>**, or **left `in_progress`**
   with its explicit blocker/decision. Do not describe pending evidence as verified.
 - If a PR was created via the handoff, its URL
-- The Pi scope-release outcome: released roots, a refusal with retained leases, or tool unavailable
+- The Pi scope-release outcome: released roots and any dirty-worktree warning, a refusal with retained leases, or tool unavailable
 - The Jira review outcome, separately from local completion (nothing when disabled)
 - Commit hash and message, plus actual publication status (for example **unpushed**)
 - Files changed count

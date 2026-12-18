@@ -113,10 +113,6 @@ class DeferredVerificationContractTests(unittest.TestCase):
         self.assertNotIn("Skill(complete-task)", verify_front)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ScopeReleaseContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -134,10 +130,24 @@ class ScopeReleaseContractTests(unittest.TestCase):
         for phrase in (
             "Only after this run's fully verified trunk-mode close succeeds, and before §6a",
             "`release_scopes` tool once with no arguments",
-            "Never pass `allowDirty`",
+            "Report the actual receipt",
+            "report the reason and that all leases remain held",
+            "an older guard refuses dirty worktrees",
             "do not retry, work around it, or reopen the bead",
             "release nothing and report that leases remain held until the user runs `/lazy` or `/plan`",
             "The tracker close itself never releases source authority",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.flat)
+
+    def test_dirty_release_is_reported_without_attribution(self):
+        self.assertNotIn("allowDirty", self.complete)
+        for phrase in (
+            "A dirty worktree is a warning, not a refusal",
+            "Name every root in `dirty`",
+            "uncommitted changes remain on disk untouched",
+            "other sessions can now acquire those worktrees",
+            "Do not attribute the changes to anyone",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.flat)
@@ -152,4 +162,10 @@ class ScopeReleaseContractTests(unittest.TestCase):
 
     def test_report_and_tool_permission_cover_release(self):
         self.assertIn("release_scopes", self.complete.split("---", 2)[1])
-        self.assertIn("The Pi scope-release outcome", self.complete.split("### 8. Report", 1)[1])
+        report = self.complete.split("### 8. Report", 1)[1]
+        self.assertIn("The Pi scope-release outcome", report)
+        self.assertIn("dirty-worktree warning", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
