@@ -101,7 +101,7 @@ exact OpenRouter model ID, declare `metered: true`, and set `consent` to `ask` o
 Local limits may lower but never exceed the compiled ceilings:
 
 - 8 requests total;
-- 4 concurrent requests;
+- 8 concurrent requests;
 - 65,536 combined sanitized-user-prompt and fixed completion-contract bytes;
 - 128,000 output tokens per model (reasoning plus visible output);
 - 1,048,576 response bytes per HTTP transport;

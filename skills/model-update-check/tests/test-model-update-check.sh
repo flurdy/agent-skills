@@ -491,6 +491,14 @@ assert_invalid_panel() {
   ' <<< "$result_json" >/dev/null || fail "$label did not degrade independently"
 }
 
+PARALLEL_PANEL="$TMP_DIR/parallel.json"
+jq '.profiles.hybrid.limits.maxParallel = 8' "$CONSENSUS_CONFIG" > "$PARALLEL_PANEL"
+result_json="$("${RUN_ENV[@]}" "$HELPER" --offline \
+  --router-config "$ROUTER_CONFIG" --consensus-config "$PARALLEL_PANEL")"
+jq -e '.sources.consensusConfig.status == "ok"' <<< "$result_json" >/dev/null || fail "parallel ceiling was rejected"
+jq '.profiles.hybrid.limits.maxParallel = 9' "$CONSENSUS_CONFIG" > "$PARALLEL_PANEL"
+assert_invalid_panel "$PARALLEL_PANEL" "parallelism above the runner ceiling"
+
 for budget in 64000 128000; do
   LARGE_OUTPUT_PANEL="$TMP_DIR/large-output-$budget.json"
   jq --argjson budget "$budget" '

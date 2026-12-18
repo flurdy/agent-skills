@@ -251,6 +251,13 @@ expect_failure 'panel is disabled: premium' "${RUN_ENV[@]}" "$HELPER" check \
 expect_failure 'panel not found: local-legacy' "${RUN_ENV[@]}" "$HELPER" check \
   --config "$CONFIG" --panel local-legacy --prompt-file "$PROMPT"
 
+jq '.profiles.mixed.limits.maxParallel = 8' "$CONFIG" > "$TMP_DIR/parallel.json"
+parallel_check="$("${RUN_ENV[@]}" "$HELPER" check --config "$TMP_DIR/parallel.json" --panel mixed)"
+jq -e '.limits.maxParallel == 8' <<< "$parallel_check" >/dev/null || fail "parallel ceiling was rejected"
+jq '.profiles.mixed.limits.maxParallel = 9' "$CONFIG" > "$TMP_DIR/parallel.json"
+expect_failure 'panel routes or limits are invalid' "${RUN_ENV[@]}" "$HELPER" check \
+  --config "$TMP_DIR/parallel.json" --panel mixed
+
 for invalid in 'null' 'false' '""' '42'; do
   jq --argjson role "$invalid" '.profiles.mixed.routes[1].role = $role' "$CONFIG" > "$TMP_DIR/bad-role.json"
   expect_failure 'panel routes or limits are invalid' "${RUN_ENV[@]}" "$HELPER" check \

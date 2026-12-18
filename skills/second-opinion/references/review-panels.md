@@ -133,6 +133,9 @@ not a promise that every model accepts them or reserves a fixed answer-token bud
 Check current model support before configuration; provider rejections remain errors,
 never retries or silent downgrades. Omitted effort sends no `reasoning` field.
 
+Set `limits.maxParallel` to an integer from 1 to 8. Each runner waits for its current
+batch to finish before starting the next. The limit does not change the route count or quorum.
+
 For OpenRouter only, optional route `maxOutputTokens` may lower
 `limits.maxOutputTokensPerModel`; it cannot exceed that profile ceiling or the
 compiled 128,000-token ceiling. Without it, the route inherits the profile ceiling.

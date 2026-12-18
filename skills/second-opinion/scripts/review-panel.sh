@@ -9,7 +9,7 @@ readonly OPENROUTER_HELPER="$SCRIPT_DIR/openrouter-panel.sh"
 readonly DEFAULT_CONFIG_PATH="${HOME}/.agents/second-opinion/config.json"
 readonly DEFAULT_PANEL="premium"
 readonly HARD_MAX_ROUTES=8
-readonly HARD_MAX_PARALLEL=4
+readonly HARD_MAX_PARALLEL=8
 readonly HARD_MAX_PROMPT_BYTES=65536
 readonly HARD_MAX_OUTPUT_TOKENS=128000
 readonly HARD_MAX_LOCAL_OUTPUT_BYTES=65536
@@ -41,6 +41,7 @@ OpenRouter "models" or policy-neutral "routes", never both. Profiles and routes 
 be disabled; quorum counts enabled routes while optional consensusQuorum counts
 unique providers. The default panel is premium and must be configured; it never falls
 back to focused. Explicit --panel focused has a built-in when absent from config.
+limits.maxParallel accepts 1-8 concurrent requests per batch.
 Local response and error capture are bounded while streaming. OpenRouter effort is passed as
 reasoning.effort; maxOutputTokens may lower the profile ceiling (up to 128,000).
 Routes denied for the current directory by ~/.agents/disabled-models.json still count

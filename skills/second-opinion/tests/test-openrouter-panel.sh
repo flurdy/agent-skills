@@ -257,8 +257,14 @@ jq -e '
 ' <<< "$repeated_json" >/dev/null || fail "same-provider routes were rejected"
 assert_no_requests
 
+jq '.profiles.test.limits.maxParallel = 8' "$CONFIG" > "$TMP_DIR/parallel.json"
+parallel_json="$("${RUN_ENV[@]}" "$HELPER" check --config "$TMP_DIR/parallel.json" --profile test)"
+jq -e '.ready and .profile_limits.maxParallel == 8 and .hard_limits.max_parallel == 8' \
+  <<< "$parallel_json" >/dev/null || fail "eight concurrent requests should be allowed"
+assert_no_requests
+
 OVER_LIMIT_CONFIG="$TMP_DIR/over-limit.json"
-jq '.profiles.test.limits.maxParallel = 5' "$CONFIG" > "$OVER_LIMIT_CONFIG"
+jq '.profiles.test.limits.maxParallel = 9' "$CONFIG" > "$OVER_LIMIT_CONFIG"
 invalid_json="$("${CHECK_ENV[@]}" "$HELPER" check \
   --config "$OVER_LIMIT_CONFIG" --profile test)"
 jq -e '

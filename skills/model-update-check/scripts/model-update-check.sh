@@ -200,7 +200,7 @@ if [[ ! -f "$panel_snapshot" ]]; then
   consensus_status="missing"
 elif ! jq -e \
   --argjson max_routes 8 \
-  --argjson max_parallel 4 \
+  --argjson max_parallel 8 \
   --argjson max_prompt 65536 \
   --argjson max_output 128000 \
   --argjson max_timeout 1800 '
