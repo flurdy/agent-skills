@@ -63,6 +63,7 @@ for setting in effectiveMaxOutputTokens effectiveEffort maxOutputTokensTotal; do
   grep -Fq "$setting" "$SKILL" || fail "consent disclosure omits $setting"
 done
 for file in "$SKILL" "$README" "$REFERENCE" "$ROOT/skills/second-opinion/references/billing-evidence.md"; do
+  # shellcheck disable=SC2088  # literal text asserted in the docs, never expanded
   for setting in '~/.agents/second-opinion/config.json' 'subscriptionRoutes' 'modelPolicies' 'current-run confirmation'; do
     grep -Fq -- "$setting" "$file" || fail "missing billing setting $setting in $file"
   done
