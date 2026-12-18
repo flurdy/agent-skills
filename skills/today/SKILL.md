@@ -83,7 +83,9 @@ without a valid `DATE`; same-day current-session context can still render.
 
 ### Jira
 
-Use the exposed read-only Jira tool (`mcp__jira__jira_get` where available):
+Read Jira through the shared [Jira read backends](../pr-status/references/read-backends.md): a
+**current user** read, then a **JQL search**. Neither has a helper yet, so both need an exposed Jira
+tool; with the generic adapter (`mcp__jira__jira_get`):
 
 1. Fetch `/rest/api/3/myself` and project only `accountId`.
 2. Query `/rest/api/3/search/jql` using the helper's selected date:

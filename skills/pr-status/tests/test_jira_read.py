@@ -179,6 +179,27 @@ class JiraCliGrantTest(unittest.TestCase):
                 with self.subTest(skill=skill_file.parent.name, grant=grant.strip()):
                     self.assertIsNone(re.match(r"Bash\((\S*/)?jira[ :)]", grant.strip()))
 
+    @staticmethod
+    def grants(skill_file):
+        found = re.search(r'^allowed-tools: "(.*)"$', skill_file.read_text().split("---", 2)[1], re.M)
+        return {grant.strip() for grant in found[1].split(",")} if found else set()
+
+    def test_jira_reading_skills_link_the_shared_contract(self):
+        for skill_file in sorted(SKILLS.glob("*/SKILL.md")):
+            # Confluence reads its /wiki paths through the Jira adapter under its own reader rules.
+            if skill_file.parent.name == "confluence" or not {"mcp__jira__jira_get", "mcp__jira__*"} & self.grants(skill_file):
+                continue
+            with self.subTest(skill=skill_file.parent.name):
+                self.assertRegex(skill_file.read_text(), r"\((\.\./pr-status/)?references/read-backends\.md[#)]")
+
+    def test_jira_grants_stay_least_privilege(self):
+        helper = f"Bash({HELPER_PATH}:*)"
+        for skill_file in sorted(SKILLS.glob("*/SKILL.md")):
+            grants, text = self.grants(skill_file), skill_file.read_text()
+            with self.subTest(skill=skill_file.parent.name):
+                self.assertNotIn("mcp__jira__*", grants)
+                self.assertEqual(helper in grants, f"{HELPER_PATH} latest-comment" in text)
+
     def test_pr_status_reads_jira_through_the_helper(self):
         text = (SKILLS / "pr-status" / "SKILL.md").read_text()
         frontmatter = text.split("---", 2)[1]

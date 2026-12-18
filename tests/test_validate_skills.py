@@ -368,6 +368,55 @@ class ValidateSkillsTest(unittest.TestCase):
         )
         self.assert_error_contains("broken relative link: MISSING.md")
 
+    def write_jira_read(self, body: str, contract: bool = True) -> None:
+        if contract:
+            self.add_skill("pr-status")
+            (self.root / "skills" / "pr-status" / "references").mkdir()
+            (self.root / "skills" / "pr-status" / "references" / "read-backends.md").write_text(
+                "`mcp__jira__jira_get` on `/rest/api/3/issue/{key}/comment`\n", encoding="utf-8"
+            )
+            self.write_catalog(
+                self.topic("Fixtures", "alpha | A valid fixture skill", "pr-status | Second")
+            )
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(VALID_SKILL + body, encoding="utf-8")
+
+    def test_jira_read_tool_without_shared_contract_fails(self) -> None:
+        self.write_jira_read("\n```text\nmcp__jira__jira_get\n  path: /rest/api/3/myself\n```\n")
+        self.assert_error_contains(
+            "names mcp__jira__jira_get without linking the Jira read contract "
+            "skills/pr-status/references/read-backends.md"
+        )
+
+    def test_jira_read_tool_without_any_path_still_needs_contract(self) -> None:
+        self.write_jira_read("\nCall `mcp__jira__jira_get` with the helper's request.\n")
+        self.assert_error_contains("names mcp__jira__jira_get without linking")
+
+    def test_jira_read_tool_with_linked_contract_passes(self) -> None:
+        self.write_jira_read(
+            "\nRead through the [contract](../pr-status/references/read-backends.md):\n\n"
+            "```text\nmcp__jira__jira_get\n  path: /rest/api/3/myself\n```\n"
+        )
+        self.assertEqual([], self.errors())
+
+    def test_contract_link_inside_code_fence_does_not_count(self) -> None:
+        self.write_jira_read(
+            "\n```text\n[contract](../pr-status/references/read-backends.md)\n"
+            "mcp__jira__jira_get path: /rest/api/3/myself\n```\n"
+        )
+        self.assert_error_contains("names mcp__jira__jira_get without linking")
+
+    def test_confluence_only_reads_and_frontmatter_grants_need_no_jira_contract(self) -> None:
+        self.write_jira_read(
+            "\n`mcp__jira__jira_get` reads `/wiki/rest/api/content/<pageId>`.\n", contract=False
+        )
+        self.assertEqual([], self.errors())
+        path = self.root / "skills" / "alpha" / "SKILL.md"
+        path.write_text(
+            VALID_SKILL.replace('"Read,', '"Read,mcp__jira__jira_get,'), encoding="utf-8"
+        )
+        self.assertEqual([], self.errors())
+
     def test_missing_allowed_tools_script_fails(self) -> None:
         (self.root / "skills" / "alpha" / "scripts" / "check.sh").unlink()
         self.assert_error_contains(

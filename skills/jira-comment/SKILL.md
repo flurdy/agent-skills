@@ -30,7 +30,9 @@ is one adapter; native harness tools may provide the same capabilities with diff
 
 ### 1. Gather context
 
-Use an already exposed reader after inspecting its schema. `jira_get_issue` can include comments;
+These are **issue fields** and recent-comment reads under the shared [Jira read backends](../pr-status/references/read-backends.md).
+No helper returns comment bodies, so they need an exposed reader. Use an already exposed reader
+after inspecting its schema. `jira_get_issue` can include comments;
 verify their ordering/completeness before calling them recent. The generic adapter examples below
 are not arguments for native tools.
 

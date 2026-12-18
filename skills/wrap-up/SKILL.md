@@ -143,7 +143,9 @@ Skip the section entirely if all three arrays are empty.
 
 #### Jira tickets you touched today
 
-Query for tickets the current user updated since midnight (status transitions, comments, edits):
+Query for tickets the current user updated since midnight (status transitions, comments, edits).
+This is a **JQL search** under the shared [Jira read backends](../pr-status/references/read-backends.md);
+it has no helper yet, so it needs an exposed Jira tool. With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -167,7 +169,7 @@ Render as a table only if non-empty:
 - **Key**: markdown link to the issue (`[KEY](https://.../browse/KEY)`).
 - Truncate Summary to ~50 chars.
 
-Skip the section entirely if the result is empty. If the Jira MCP errors or isn't configured, render `_Jira unavailable — skipped._` and move on (do not fail the skill).
+Skip the section entirely if the result is empty. If the search fails or no Jira reader is available, render `_Jira unavailable — skipped._` and move on (do not fail the skill).
 
 Note: `updatedBy` catches the obvious cases (status changes, comments, field edits). It won't catch tickets you only *read* during the session — that's intentional. The conversation chat in §2 captures what you *thought about* but didn't change.
 

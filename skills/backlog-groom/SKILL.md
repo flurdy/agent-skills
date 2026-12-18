@@ -221,7 +221,7 @@ bd -C <directory> list --readonly --status=<statuses> -l trello -n 0 --json
 
 Then:
 
-- **Jira-dominant regime** (most selected beads are jira-linked — typical of Jira-managed projects, where nearly every bead maps to a ticket): an **unlinked** bead is a genuine anomaly → `⚠️` "No Jira link in a Jira-tracked backlog — create/link a ticket via `/tracking-sweep`." Optionally verify a referenced key still exists / isn't Done:
+- **Jira-dominant regime** (most selected beads are jira-linked — typical of Jira-managed projects, where nearly every bead maps to a ticket): an **unlinked** bead is a genuine anomaly → `⚠️` "No Jira link in a Jira-tracked backlog — create/link a ticket via `/tracking-sweep`." Optionally verify a referenced key still exists / isn't Done (an **issue fields** read under the shared [Jira read backends](../pr-status/references/read-backends.md); no helper yet):
   ```
   mcp__jira__jira_get  path: /rest/api/3/issue/{KEY}  jq: "{status: fields.status.name}"
   ```
@@ -329,6 +329,6 @@ help; do not assume historical verbs or supersede direction still match the inst
   validated workspace, a missing local database means nothing local to groom; within a workspace,
   do not discard healthy member stores just because the root store is unavailable.
 - **`bd lint` / `bd find-duplicates` unavailable** (older `bd`): skip that section, note it, run the rest.
-- **No Jira MCP**: skip the optional key-existence check and disclose it; missing-link findings still
+- **No Jira reader**: skip the optional key-existence check and disclose it; missing-link findings still
   depend on the evidenced per-store regime, not tool availability.
 - **Large backlog (>~100 selected)**: run the DB-wide passes (labels, stale, lint) in full but cap the per-bead prose judgement to the highest-priority N; `log` how many were not individually judged so the user knows coverage wasn't total.

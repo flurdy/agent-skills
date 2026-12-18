@@ -80,7 +80,10 @@ tickets only, and nothing changes when `epics` is absent.
 
 2. **Fetch.** For each entry in `requests` (one `plan` bucket per configured epic, then `active`,
    `next`, one `holding` per configured holding sprint, then `backlog`) and for `mine`, call `mcp__jira__jira_get` with its
-   `path`, `queryParams` and `jq` exactly as given. Run them in parallel. A failed bucket is
+   `path`, `queryParams` and `jq` exactly as given. Run them in parallel. Each is a **JQL search**
+   under the shared [Jira read backends](../pr-status/references/read-backends.md); the requests are
+   written for that generic adapter and the search has no helper yet, so without it every bucket is
+   unavailable. A failed bucket is
    reported as unavailable, never as empty; a failed `mine` drops the ★ markers and the "Parked"
    and "Already yours" tables, with a one-line note. A JQL error naming a holding sprint means
    `pickup.toml` lists a sprint Jira no longer has.

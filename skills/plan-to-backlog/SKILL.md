@@ -1,7 +1,7 @@
 ---
 name: plan-to-backlog
 description: "Materialize an approved cited plan into proportionate Beads tracking when the user asks for durable ownership. Recommends no item, one item, or a bounded epic; checks owners and duplicates; previews every write; applies only after exact confirmation."
-allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/scripts/next-select:*),Bash(bd status:*),Bash(bd list:*),Bash(bd search:*),Bash(bd show:*),Bash(bd children:*),Bash(~/.agents/skills/plan-to-backlog/scripts/utc-now.sh:*),Bash(~/.agents/skills/plan-to-backlog/scripts/sha256-stdin.sh:*),Bash(~/.agents/skills/plan-to-backlog/scripts/confirmed-bd.sh:*),mcp__jira__*,mcp__confluence__*"
+allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/scripts/next-select:*),Bash(bd status:*),Bash(bd list:*),Bash(bd search:*),Bash(bd show:*),Bash(bd children:*),Bash(~/.agents/skills/plan-to-backlog/scripts/utc-now.sh:*),Bash(~/.agents/skills/plan-to-backlog/scripts/sha256-stdin.sh:*),Bash(~/.agents/skills/plan-to-backlog/scripts/confirmed-bd.sh:*),mcp__jira__jira_get,mcp__confluence__*"
 model-tier: standard
 model: sonnet
 effort: high
@@ -106,7 +106,10 @@ newline (`utf8-lf-final-newline-v1`). Record the selected normalization with the
 
 ### Jira or Confluence source
 
-1. Fetch the cited issue/page with the available connector.
+1. Fetch a cited Jira issue as an **issue fields** read under the shared
+   [Jira read backends](../pr-status/references/read-backends.md), or a Confluence page with the
+   [confluence](../confluence/SKILL.md) reader rules. Neither has a helper; an unreadable source
+   is inaccessible.
 2. Identify the exact plan body and linked material being consumed.
 3. Stream only the sanitized exact plan text to the hashing helper's `--canonical-text`
    mode through standard input.

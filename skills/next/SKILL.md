@@ -786,7 +786,9 @@ For each bead, scan `title` for the first match of `[A-Z]+-\d+`. If no match, th
 
 ### Step 3 — Batch Jira lookup
 
-If any keys were found, single JQL call. `customfield_10020` is Jira Cloud's sprint field.
+If any keys were found, run one **JQL search** under the shared
+[Jira read backends](../pr-status/references/read-backends.md); it has no helper yet, so it needs an
+exposed Jira tool. `customfield_10020` is Jira Cloud's sprint field. With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -828,7 +830,7 @@ Within each bucket, preserve the `next-bd` rank order.
 - `Status` column: Jira status. `—` for no-Jira beads.
 - `Parent` column: recorded Beads parent ID in the row's owning store, or `—`; not a Jira epic
   lookup. Preserve it when sprint enrichment fails or the parent is absent from this view.
-- If the Jira call fails: render the table without Sprint/Status columns and with no Jira links. Footnote: `_Jira unavailable: {error}. Showing beads in rank order without sprint info._`
+- If the Jira call fails or no reader is available: render the table without Sprint/Status columns and with no Jira links. Footnote: `_Jira unavailable: {error}. Showing beads in rank order without sprint info._`
 - If all beads end up in the same sprint, footnote: `_All ready beads in {sprint name}._`
 
 ### Step 6 — Picker

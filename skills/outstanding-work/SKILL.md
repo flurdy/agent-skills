@@ -146,7 +146,9 @@ If no target resolves, stop with `Ticket: UNKNOWN` and suggest an explicit invoc
 For the selected logical ticket, gather whichever records exist:
 
 - full bead details, status, dependencies, parent/children, and acceptance criteria;
-- Jira summary, description/acceptance criteria, status, priority, assignee, and links;
+- Jira summary, description/acceptance criteria, status, priority, assignee, and links, as an
+  **issue fields** read under the shared [Jira read backends](../pr-status/references/read-backends.md)
+  (no helper yet; without an exposed tool Jira is unavailable);
 - a current/open PR and its head/base/SHA, or a best-effort current-repository PR search for the
   explicit key when the checked-out branch is unrelated.
 

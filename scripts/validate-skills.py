@@ -39,6 +39,11 @@ TOP_LEVEL_FIELD = re.compile(r"^([A-Za-z0-9_-]+):(?:\s*(.*))?$")
 SYNC_ARTIFACT = re.compile(
     r"^original\d+\.|conflicted copy|\.sync-conflict-|^~\$|^\.~lock\."
 )
+# Jira reads go through one transport-neutral contract, so a session without the MCP adapter
+# reports the read unavailable or uses the CLI helper instead of failing or improvising.
+JIRA_READ_TOOL = "mcp__jira__jira_get"
+JIRA_READ_CONTRACT = Path("skills/pr-status/references/read-backends.md")
+REST_PATH = re.compile(r"(?P<wiki>/wiki)?/rest/(?:api|agile)/")
 
 
 def scalar(value: str) -> str:
@@ -156,12 +161,15 @@ def catalog_name(cell: str) -> str:
     return cell.replace("`", "").split()[0].strip()
 
 
-def validate_link_target(target: str, markdown: Path, root: Path, line_number: int) -> str:
+def link_destination(target: str) -> str:
     target = target.strip()
     if target.startswith("<") and ">" in target:
-        target = target[1 : target.index(">")]
-    else:
-        target = target.split(maxsplit=1)[0]
+        return target[1 : target.index(">")]
+    return target.split(maxsplit=1)[0]
+
+
+def relative_link_path(target: str) -> str:
+    """The local path a link destination names, or "" for anchors, URLs and placeholders."""
     if (
         not target
         or target.startswith(("#", "/"))
@@ -170,7 +178,12 @@ def validate_link_target(target: str, markdown: Path, root: Path, line_number: i
         or target.lower() in {"url", "path", "link"}
     ):
         return ""
-    relative = unquote(target.split("#", 1)[0].split("?", 1)[0])
+    return unquote(target.split("#", 1)[0].split("?", 1)[0])
+
+
+def validate_link_target(target: str, markdown: Path, root: Path, line_number: int) -> str:
+    target = link_destination(target)
+    relative = relative_link_path(target)
     if not relative:
         return ""
     resolved = (markdown.parent / relative).resolve()
@@ -205,8 +218,9 @@ def inline_link_targets(line: str) -> list[str]:
     return targets
 
 
-def validate_markdown_links(markdown: Path, root: Path) -> list[str]:
-    errors: list[str] = []
+def markdown_link_targets(markdown: Path) -> list[tuple[int, str]]:
+    """Inline and reference link destinations outside code fences, with their line numbers."""
+    targets: list[tuple[int, str]] = []
     fenced = False
     for line_number, line in enumerate(markdown.read_text(encoding="utf-8").splitlines(), 1):
         if line.lstrip().startswith(("```", "~~~")):
@@ -214,15 +228,49 @@ def validate_markdown_links(markdown: Path, root: Path) -> list[str]:
             continue
         if fenced:
             continue
-        targets = inline_link_targets(line)
+        targets.extend((line_number, target) for target in inline_link_targets(line))
         reference = REFERENCE_LINK.match(line)
         if reference:
-            targets.append(reference.group(1))
-        for target in targets:
-            error = validate_link_target(target, markdown, root, line_number)
-            if error:
-                errors.append(error)
+            targets.append((line_number, reference.group(1)))
+    return targets
+
+
+def validate_markdown_links(markdown: Path, root: Path) -> list[str]:
+    errors: list[str] = []
+    for line_number, target in markdown_link_targets(markdown):
+        error = validate_link_target(target, markdown, root, line_number)
+        if error:
+            errors.append(error)
     return errors
+
+
+def markdown_body(text: str) -> str:
+    """Text after any frontmatter: allowed-tools grants are not read instructions."""
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        closing = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+        lines = lines[closing + 1 :]
+    return "\n".join(lines)
+
+
+def validate_jira_read_contract(markdown: Path, root: Path) -> list[str]:
+    contract = (root / JIRA_READ_CONTRACT).resolve()
+    if markdown.resolve() == contract:
+        return []
+    body = markdown_body(markdown.read_text(encoding="utf-8"))
+    if JIRA_READ_TOOL not in body:
+        return []
+    paths = list(REST_PATH.finditer(body))
+    if paths and all(path.group("wiki") for path in paths):
+        return []  # Confluence reads follow the confluence skill's reader rules.
+    for _, target in markdown_link_targets(markdown):
+        relative = relative_link_path(link_destination(target))
+        if relative and (markdown.parent / relative).resolve() == contract:
+            return []
+    return [
+        f"{markdown}: names {JIRA_READ_TOOL} without linking the Jira read contract "
+        f"{JIRA_READ_CONTRACT}"
+    ]
 
 
 def validate_allowed_tools(fields: dict[str, str], skill_file: Path, root: Path) -> list[str]:
@@ -398,6 +446,7 @@ def validate(root: Path) -> list[str]:
     markdown_files = sorted(skills_root.glob("**/*.md"))
     for markdown in markdown_files:
         errors.extend(validate_markdown_links(markdown, root))
+        errors.extend(validate_jira_read_contract(markdown, root))
 
     for path in sorted(skills_root.rglob("*")):
         if SYNC_ARTIFACT.search(path.name):

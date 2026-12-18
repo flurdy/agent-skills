@@ -330,7 +330,10 @@ After reading the body, suppress informational/non-actionable content; for remai
 
 1. PR metadata and head SHA, description, changed paths, and CI state.
 2. The PR diff and referenced path/line.
-3. Linked requirements from the PR body and available Jira/project documentation.
+3. Linked requirements from the PR body and available project documentation, with linked Jira
+   issues read as **issue fields** under the shared
+   [Jira read backends](../pr-status/references/read-backends.md); an unavailable read is a gap, not an
+   absence of requirements.
 4. Relevant implementation and existing tests from a matching clean checkout when one is already
    available. Resolve it once per repository/head only through:
 

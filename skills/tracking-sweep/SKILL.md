@@ -38,7 +38,9 @@ Run sections 1–3 in parallel (independent data fetches). Sections 4+ are seque
 
 ### 1. Fetch Jira tickets
 
-Tickets assigned to current user, not Done. Include the sprint custom field (`customfield_10020`) — the table both displays it and orders by it:
+Tickets assigned to current user, not Done, read as a **JQL search** under the shared
+[Jira read backends](../pr-status/references/read-backends.md) (no helper yet, so it needs an exposed
+Jira tool). Include the sprint custom field (`customfield_10020`) — the table both displays it and orders by it:
 
 ```
 mcp__jira__jira_get
@@ -288,6 +290,6 @@ Only when coverage is complete and there are no drift findings or parking remind
 
 ## Failure modes
 
-- **No Jira MCP**: skip Rules A and the parking-suppression check that depends on it. Render `_Jira MCP not configured — skipping Jira drift checks._`. Beads and PR drift checks still run.
+- **No Jira reader** (no exposed Jira tool; these searches have no helper yet): skip Rules A and the parking-suppression check that depends on it. Render `_No Jira reader is available — skipping Jira drift checks._`. Beads and PR drift checks still run.
 - **Unavailable Beads data**: disclose the gap. Skip findings that need missing data, including claims of no active or deferred work; independent checks can still run.
 - **Not in a git repo / no `gh`**: skip Rule B and PR-related parts of Rule A. Run Jira+beads checks only.

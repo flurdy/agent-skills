@@ -95,13 +95,13 @@ renders the full table instead and can ignore them.
 
 ### 1a. Resolve Jira-Done for still-live rows (skill layer)
 
-`list.sh` can read PR and bead state but **cannot call the Jira MCP** — so a handoff whose only
+`list.sh` can read PR and bead state but **cannot read Jira** — so a handoff whose only
 "finished" signal is its ticket being closed in Jira still arrives with `archive-class` empty
 (`🟢 live`). Close that gap here, model-side, per **REFERENCE §Jira-Done**: same gate (only under
 `--check-branches`, only for rows without another done/stale/supersede signal that name a ticket),
 same batched status/resolution-date query for current-repo and workspace-member rows, and the same
-completion-aware retention helper. Clear both assisted flags on every Jira-Done row, retained or eligible. Skip silently if the Jira MCP errors or
-isn't configured.
+completion-aware retention helper. Clear both assisted flags on every Jira-Done row, retained or eligible. Skip silently if the search errors or no
+Jira reader is available under the shared [Jira read backends](../pr-status/references/read-backends.md).
 
 ### 2a. Storage notice
 
@@ -535,7 +535,7 @@ Each step is independent — a failure in one should not block the others.
 - **Offline / remote unreachable** (`git ls-remote` fails or times out): branch-state degrades to local-only — `merged` is still detected against the local default tip, but branches with no local ref report `unknown` rather than a false `gone`. The skill keeps working; the stale group in §3b just shrinks. Don't retry the network call.
 - **`gh` missing, unauthenticated, or timed out**: PR detection degrades — every `pr-state` reports `unknown` and the Status/Archive columns fall back to `branch-state`, plus `beads-done` (which is local and unaffected). No error, no retry. The cost: squash-merged branches reappear as `⚪ branch gone` (`keep?`) rather than `✅ merged` (`safe`), unless a closed bead or §1a Jira-Done still marks them done.
 - **`bd` missing or no `.beads/`**: `beads-done` is always empty — no error. Finished work then relies on PR/branch/supersede (and §1a Jira) signals alone.
-- **Jira MCP missing or errors**: §1a is skipped silently; PR/bead/supersede classification stands. A handoff whose *only* finished signal was a closed ticket will show `🟢 live` — acceptable degradation, never a failure.
+- **No Jira reader, or the search errors**: §1a is skipped silently; PR/bead/supersede classification stands. A handoff whose *only* finished signal was a closed ticket will show `🟢 live` — acceptable degradation, never a failure.
 
 ## Notes
 

@@ -1,7 +1,7 @@
 ---
 name: landscape
 description: Read-only session orientation. Full/quick views show Jira, PRs, beads and working-copy state; resume mode gives a compact local resume-or-next recommendation without loading a handoff or claiming work.
-allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*), Bash(~/.agents/skills/landscape/scripts/working-copy.sh:*), Bash(~/.agents/skills/wrap-up/scripts/multirepo.sh:*), Bash(~/.agents/skills/landscape/scripts/beads.sh:*), Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-checks.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-reviews.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-threads.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-merge-state.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py:*), mcp__jira__jira_get"
+allowed-tools: "Read,Bash(~/.agents/skills/next/scripts/next-bd:*), Bash(date:*), Bash(~/.agents/skills/landscape/scripts/working-copy.sh:*), Bash(~/.agents/skills/wrap-up/scripts/multirepo.sh:*), Bash(~/.agents/skills/landscape/scripts/beads.sh:*), Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-checks.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-reviews.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-threads.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-merge-state.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-review-requests.py:*), Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -94,7 +94,7 @@ Each block is independent — if one source fails, the others still render.
 
 ## Instructions
 
-> **MUST re-fetch on every invocation.** Only the full/quick modes follow this procedure; resume mode returns above. Each full/quick run MUST execute every applicable fetch from scratch — `date`, the Jira MCP query, the `gh-pr-list-*` and `gh-pr-details.sh` scripts, `beads.sh`, and `working-copy.sh`. NEVER reuse output from a previous run in the same session and NEVER extrapolate timestamps. State changes (PR merges, new approvals, ticket transitions) happen between runs; reusing stale tables has caused real merges to be missed in `/pr-status` and the same risk applies here.
+> **MUST re-fetch on every invocation.** Only the full/quick modes follow this procedure; resume mode returns above. Each full/quick run MUST execute every applicable fetch from scratch — `date`, the Jira reads, the `gh-pr-list-*` and `gh-pr-details.sh` scripts, `beads.sh`, and `working-copy.sh`. NEVER reuse output from a previous run in the same session and NEVER extrapolate timestamps. State changes (PR merges, new approvals, ticket transitions) happen between runs; reusing stale tables has caused real merges to be missed in `/pr-status` and the same risk applies here.
 >
 > **MUST use the dedicated helper scripts.** Never construct ad-hoc `bd …` or `git …` shell pipelines for this skill. Specifically: do NOT chain `command -v bd` probes with `bd list … && …` or `… || bd list --ready` inside a single Bash call. Always invoke `~/.agents/skills/landscape/scripts/beads.sh` instead — it handles probing, repo gating, and listing internally. Likewise, do NOT hand-walk sibling service repos with your own `for … git -C …` loop — always go through `~/.agents/skills/wrap-up/scripts/multirepo.sh` (§4b), which handles workspace detection and per-repo state. Inline chaining bypasses the per-script permission allowlist and produces noisy permission prompts.
 
@@ -116,7 +116,9 @@ If the weekday is Monday, add a subtitle: `_Monday — extra catch-up across the
 
 ### 1. 📋 Jira — assigned to you
 
-Query Jira for open tickets assigned to the current user, including sprint membership. The sprint field is the Jira Cloud default custom field `customfield_10020`. Use the MCP tool:
+Query Jira for open tickets assigned to the current user, including sprint membership. The sprint field is the Jira Cloud default custom field `customfield_10020`. This is a **JQL search**
+under the shared [Jira read backends](../pr-status/references/read-backends.md); it has no helper yet,
+so it needs an exposed Jira tool. With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -165,7 +167,7 @@ After the table, note whether the tickets span one sprint or multiple. Example: 
 
 #### Latest Jira discussion
 
-After the assigned-ticket search succeeds, fetch the newest comment for **every** returned ticket. These calls may run in parallel, but do not skip tickets just because their `updated` value is old:
+After the assigned-ticket search succeeds, fetch the newest comment for **every** returned ticket; do not skip tickets just because their `updated` value is old. This is the contract's **newest comment** operation: use one backend for the run. With the generic adapter, make one call per ticket (calls may run in parallel):
 
 ```
 mcp__jira__jira_get
@@ -175,6 +177,16 @@ mcp__jira__jira_get
     maxResults: 1
   jq: '{total: .total, latest: (.comments[0] // null | if . == null then null else {author: .author.displayName, accountId: .author.accountId, created: .created} end)}'
 ```
+
+**Otherwise**, run the shared helper once with every key, as
+[pr-status step 3](../pr-status/SKILL.md#3-fetch-linked-jira-discussion) does:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py latest-comment ABC-123 ABC-456
+```
+
+Each value has the same `{total, latest}` shape as the projection above, or is an `error` entry,
+which is a failed lookup. Do not retry or try another route.
 
 Add a **Discussion** column to the assigned-ticket table:
 
@@ -313,7 +325,8 @@ The `---READY---` section holds one JSON object per line, already ranked by `nex
 
 **Step 1 — Extract Jira keys.** For each bead, scan `title` for the first match of `[A-Z]+-\d+`. If no match, the bead has no Jira link.
 
-**Step 2 — Batch Jira sprint lookup.** If any keys were found, call:
+**Step 2 — Batch Jira sprint lookup.** If any keys were found, run one **JQL search** under the
+[Jira read backends](../pr-status/references/read-backends.md). With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -345,7 +358,7 @@ For each ticket's `sprint` array, pick the **active** sprint (first with `state=
 - `Status` column: Jira status. Show `—` if no Jira.
 - If no ready beads at all: `_No ready beads. Run /triage to add work._` When a store is
   unavailable, say `_Ready work unknown: the unavailable stores above were not read._` instead.
-- If the Jira call fails: render the table without Jira/Sprint/Status columns; add a footnote `_Jira unavailable._`
+- If the Jira search fails or no reader is available: render the table without Jira/Sprint/Status columns; add a footnote `_Jira unavailable._`
 
 ### 4. 📍 Working copy
 
@@ -541,7 +554,7 @@ Single sentence. Pick one action — don't list a menu.
 Each block is independent — a failure in one must not prevent the others from rendering.
 
 - **Not in a git repo**: skip the Working-copy block, print `_Not in a git repository._` in its place.
-- **No Jira MCP configured**: skip the Jira block, print `_Jira MCP not configured._`.
+- **No Jira reader** (no exposed Jira tool; its searches have no helper yet): skip the Jira block, print `_No Jira reader is available in this session._`.
 - **gh not authenticated**: skip the PR block, print `_GitHub CLI not authenticated (run \`gh auth login\`)._`; the review-requests block renders its unavailable line.
 - **No beads in repo**: skip the Beads block, print `_No beads in this repo._`.
 - **Beads collector fails** (`STATUS=UNAVAILABLE`): skip the Beads block, print `_Beads unavailable: {error}._`.

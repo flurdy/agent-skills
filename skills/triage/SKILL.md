@@ -182,7 +182,10 @@ When invoked:
    hyphenated token, so an ordinary sentence never triggers resolution. Jira keys are uppercase
    and so cannot collide. Shape only *gates* the check — resolution decides.
 
-2. **If Jira ticket detected**, look up the ticket:
+2. **If Jira ticket detected**, look up the ticket as an **issue fields** read under the shared
+   [Jira read backends](../pr-status/references/read-backends.md). It has no helper yet: without an
+   exposed Jira tool the lookup is unavailable, so say so and create nothing from a guessed ticket.
+   With the generic adapter:
    ```
    mcp__jira__jira_get with:
      path: /rest/api/3/issue/{ticketNumber}

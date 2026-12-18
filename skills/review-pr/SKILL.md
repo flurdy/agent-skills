@@ -157,8 +157,9 @@ Find the first Jira key in title, body, or head branch using `[A-Z][A-Z0-9]{1,9}
 
 - No key: record `jira.status: not-linked` and continue without an AC checklist.
 - Key found and lookup succeeds: extract summary, description, status, issue type, and acceptance
-  criteria with the read-only Jira get tool.
-- Key found but Jira is unavailable, malformed, or missing the acceptance field: record
+  criteria with an **issue fields** read under the shared
+  [Jira read backends](../pr-status/references/read-backends.md).
+- Key found but Jira is unavailable (including no exposed reader; there is no helper yet), malformed, or missing the acceptance field: record
   `jira.status: unavailable`, include the error, and never claim requirements are satisfied.
 
 Do not use any Jira mutation tool.

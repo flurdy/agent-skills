@@ -1,26 +1,39 @@
 # Jira read backends
 
-Skills that read Jira name an **operation**, not a transport. Pick one backend per run: the first
-one below that the session actually has. Never call a tool the session does not list, and never
-run a Jira CLI directly or probe for one.
+Skills that read Jira name an **operation**, not a transport, and link here at the read. Pick one
+backend per run: the first one below that the session actually has for that operation. Never call a
+tool the session does not list, and never run a Jira CLI directly or probe for one.
 
 | Order | Backend | Use when |
 |---|---|---|
-| 1 | Exposed Jira read tool | The session lists it (a deferred tool counts once its schema loads) |
-| 2 | [`scripts/jira-read.py`](../scripts/jira-read.py) | No such tool, and the operation is listed below |
-| 3 | Unavailable | Neither exists: report the lookup as unavailable (`?`), never as empty or zero |
+| 1 | Exposed Jira read tool | The session lists one for the operation (a deferred tool counts once its schema loads) |
+| 2 | [`scripts/jira-read.py`](../scripts/jira-read.py) | No such tool, and the operation has a helper below |
+| 3 | Unavailable | Neither exists: report the lookup as unavailable, never as empty or zero |
+
+Native readers such as `jira_get_issue` or `jira_search_issues` are exposed tools too: inspect their
+schema and use one adequate reader. The `mcp__jira__jira_get` requests consumers show are verified
+for that generic adapter only; they are not arguments for a native tool.
 
 The choice is by availability, not by retry. A backend that exists but fails for a key is a failed
 lookup: do not repeat it through another backend, which may be signed in to a different site.
 
 ## Operations
 
-| Operation | Exposed tool (verified request) | Helper | Result |
+| Operation | Generic adapter request (`mcp__jira__jira_get`) | Helper | Result |
 |---|---|---|---|
-| Newest comment | `mcp__jira__jira_get` on `/rest/api/3/issue/{key}/comment`, `orderBy: -created`, `maxResults: 1` | `jira-read.py latest-comment KEY [KEY ...]` | `{total, latest: {author, accountId, created} \| null}` |
+| Newest comment | `/rest/api/3/issue/{key}/comment`, `orderBy: -created`, `maxResults: 1` | `jira-read.py latest-comment KEY [KEY ...]` | `{total, latest: {author, accountId, created} \| null}` |
+| Issue fields | `/rest/api/3/issue/{key}` with the consumer's fields | None yet | The consumer's projection |
+| Current user | `/rest/api/3/myself` | None yet | `accountId` |
+| JQL search | `/rest/api/3/search/jql` with the consumer's JQL, fields and paging | None yet | The consumer's projection |
 
-Issue details, the current user and JQL search have no helper operation yet. Their consumers keep
-their existing tool path until one is added here. Writing to Jira is out of scope for this contract.
+Each consumer keeps its own request details, projection and rendering. Without an exposed tool, an
+operation that has no helper is unavailable: the consumer renders its documented unavailable state
+and continues or stops as it says. That gap is never an empty result and never a reason to improvise
+a CLI call.
+
+Out of scope: writes (posting comments, transitions), which stay on their confirmed flows, and
+Confluence reads through the adapter's `/wiki` paths, which follow the
+[confluence](../../confluence/SKILL.md) reader rules.
 
 ## The helper
 

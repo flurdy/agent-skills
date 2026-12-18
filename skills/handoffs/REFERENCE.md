@@ -223,7 +223,7 @@ row wrongly shows `🟢 live`, but the merged PR's number is still in the body).
 ### Beads / Jira (`beads-field`, `jira-field`, `beads-done`, `deliverable-field`, `beads-progress`, `needs-review`, `needs-age-review`)
 
 - `{beads-field}` — raw `**Beads:**` token list (own-work **and** context/epic beads); populated when beads exist locally, a `--bead`/`--ticket` filter is active, or `--check-branches` enables member-store checks.
-- `{jira-field}` — raw `**Jira:**` token list; populated under `--check-branches` (and filters). Bash can't call the Jira MCP, so the script never sets a jira-done flag — it only hands you the keys (see §Jira-Done).
+- `{jira-field}` — raw `**Jira:**` token list; populated under `--check-branches` (and filters). Bash can't read Jira, so the script never sets a jira-done flag — it only hands you the keys (see §Jira-Done).
 - `{deliverable-field}` — raw `**Deliverable:**` token list: just the **own-work** beads this handoff was advancing (wrap-up v0.10.0+), the subset whose closure means the handoff is finished. Empty for older handoffs that predate the field.
 - `{beads-done}` — `Y` when **every** bead in the **closure-check set** is closed (all resolve to `status=closed`), else empty. The closure-check set is the **`**Deliverable:**` field when present**, else the full `**Beads:**` field (legacy fallback). Computed locally via `bd` for current-repo rows whenever beads exist — **independent of `--check-branches`**. A field truncated with `(+N more)` can't be fully verified and stays empty (conservative).
   - **Why Deliverable matters:** in trunk repos all work commits to `master`, so wrap-up records every handoff with `branch: master` → `branch-state=unknown` (the default-branch guard) and no PR. The bead is then the only "done" signal — but the `**Beads:**` list mixes own work with recurring "in-progress elsewhere" context beads and parent epics that never close, so an all-`**Beads:**`-closed rule can never fire. Keying off `**Deliverable:**` (own work only) fixes that. Safety: over-including a bead in Deliverable only ever *under*-detects (a never-closing bead keeps the row live); **omitting** an own-work bead is the only way to false-positive, so wrap-up errs toward including.
@@ -290,13 +290,14 @@ directory change explicit, not by hiding the handoff.
 
 ## §Jira-Done — resolve ticket closure for still-live rows (skill layer)
 
-`list.sh` can read PR and bead state but **cannot call the Jira MCP** — so a handoff whose only
+`list.sh` can read PR and bead state but **cannot read Jira** — so a handoff whose only
 "finished" signal is its ticket being closed in Jira still arrives with `archive-class` empty
 (`🟢 live`). Close that gap here, model-side. This step is **optional**: a skill that wants to stay
 network-/tool-light may skip it and let the PR/bead/supersede classification stand.
 
-**Gate — skip entirely unless _all_ of:** you ran with `--check-branches`, the Jira MCP is
-configured, and there is at least one current-repo or workspace-member row with no existing
+**Gate — skip entirely unless _all_ of:** you ran with `--check-branches`, a Jira reader can run
+the **JQL search** below under the shared [Jira read backends](../pr-status/references/read-backends.md)
+(no helper yet, so this needs an exposed Jira tool), and there is at least one current-repo or workspace-member row with no existing
 done/stale/supersede signal, no open PR, **and** a non-`—` `{jira-field}`. A recent completed row can also have empty `archive-class`, so do not
 use that field alone as the live-row test. If none qualify, do nothing.
 

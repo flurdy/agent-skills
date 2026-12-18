@@ -80,8 +80,11 @@ python3 ~/.agents/skills/plan-day/scripts/plan_day.py validate .artifacts/plan-d
    - **thoughtbox** resolves a context for every `[[clients]]` and `[[projects]]` workspace and
      keeps Inbox thoughts only, at `priority.thoughtbox_default`. Members without a context are
      diagnostics, never failures; a missing `thoughtbox` CLI fails the whole source closed.
-   - **jira** cannot be fetched from a script. For each `[[clients]]` entry with a `jira` table,
-     query with the MCP tool and save the response verbatim as the `--input` file, then normalise:
+   - **jira** cannot be fetched from a script. It is a **JQL search** under the shared
+     [Jira read backends](../pr-status/references/read-backends.md) and has no helper yet, so it
+     needs an exposed Jira tool; without one the source stays missing. For each `[[clients]]` entry
+     with a `jira` table, run the search and save the raw response (`issues` with `key` and
+     `fields`) verbatim as the `--input` file, then normalise. With the generic adapter:
 
      ```text
      mcp__jira__jira_get

@@ -117,7 +117,9 @@ Run these in parallel — they're independent fetches:
 
 Extract the Jira key from branch name first, then PR title (`/[A-Z]+-\d+/`).
 
-If found:
+If found, read its **issue fields** under the shared
+[Jira read backends](../pr-status/references/read-backends.md) (no helper yet, so it needs an exposed
+Jira tool). With the generic adapter:
 ```
 mcp__jira__jira_get
   path: /rest/api/3/issue/{key}
@@ -419,7 +421,7 @@ read-only `git worktree list` belongs to the local-update inspection.
 ## Failure modes
 
 - **No PR for branch**: tell the user to `/create-pr` first.
-- **No Jira MCP**: skip Jira cross-reference. Render `_Jira MCP not configured._` and continue.
+- **No Jira reader**: skip Jira cross-reference. Render `_No Jira reader is available in this session._` and continue.
 - **No `bd`**: skip beads cross-reference. Continue.
 - **Contract-check script missing**: skip silently (project has no contracts).
 - **GraphQL/gh failure on a single fetch**: render that gate as `?` rather than aborting. Surface the failed fetch under Risks so the user knows the check was incomplete.

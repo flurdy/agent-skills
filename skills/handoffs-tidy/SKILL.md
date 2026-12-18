@@ -96,7 +96,8 @@ never automatic archive candidates.
 Follow REFERENCE §Jira-Done for qualifying current-repo and workspace-member rows that name Jira tickets.
 Use its shared retention helper and clear both assisted flags on every Done row, even when retained. This catches
 handoffs whose *only* finished signal is a closed ticket (no merged PR, no closed beads). It's gated
-exactly as REFERENCE describes and degrades silently if the Jira MCP isn't configured — skip it freely
+exactly as REFERENCE describes and degrades silently when no Jira reader is available under the shared
+[Jira read backends](../pr-status/references/read-backends.md) — skip it freely
 if you want to stay network-light; PR/bead/branch/supersede classification still stands.
 
 ### 4. Present the candidates
@@ -223,4 +224,4 @@ separate assisted confirmation; no selection means no mutation.
   `⚪ branch gone` (`keep?`) rather than `✅ merged` (`safe`) unless a closed bead or Jira-Done marks them done.
 - **`bd` missing or no `.beads/`**: `beads-done` is always empty — finished work then relies on
   PR/branch/supersede (and §Jira-Done) signals alone.
-- **Jira MCP missing or errors**: step 3 is skipped silently; PR/bead/supersede classification stands.
+- **No Jira reader, or the search errors**: step 3 is skipped silently; PR/bead/supersede classification stands.

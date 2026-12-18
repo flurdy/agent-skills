@@ -62,7 +62,9 @@ tracking sweeps or merges. A later explicit user request may repeat the procedur
 1. **Local gate.** Run `jira-review.py plan {arguments}`. `disabled`: say nothing. `skip`: report
    one line with reason and detail. `ready`: continue.
 2. **Read Jira.** Use [jira-ticket](../../jira-ticket/SKILL.md)'s tool discovery. Read the current
-   status and the transitions with their fields: native `jira_get_issue` (fields `status`) and
+   status (an **issue fields** read under the shared
+   [Jira read backends](../../pr-status/references/read-backends.md); no helper yet) and the
+   transitions with their fields, which only this write flow reads: native `jira_get_issue` (fields `status`) and
    `jira_get_transitions`, or the generic adapter's `mcp__jira__jira_get` with paths
    `/rest/api/3/issue/{KEY}?fields=status` and `/rest/api/3/issue/{KEY}/transitions?expand=transitions.fields`.
    A missing capability, permission or request failure is a manual fallback: name the ticket and target
