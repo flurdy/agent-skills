@@ -282,7 +282,7 @@ def run_handoff(directory: Path, issue_id: str, extra: list[str]) -> int:
         print(f"next-select: handoff lookup unavailable: {HANDOFF_LIST}", file=sys.stderr)
         return 0
     result = subprocess.run(
-        [str(HANDOFF_LIST), "--bead", issue_id, *extra],
+        [str(HANDOFF_LIST), "--matches-only", "--bead", issue_id, *extra],
         cwd=directory,
         check=False,
     )

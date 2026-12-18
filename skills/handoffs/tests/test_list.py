@@ -1107,5 +1107,103 @@ class RecordEncodingTests(unittest.TestCase):
             self.assertEqual(fields[4], "feature/work")
 
 
+class MatchesOnlyTests(unittest.TestCase):
+    EXPECTED_SECTIONS = ["---STORAGE---", "---SOURCES---", "---MATCHED-HANDOFFS---"]
+
+    @staticmethod
+    def section_headers(output: str) -> list[str]:
+        return [line for line in output.splitlines() if line.startswith("---")]
+
+    def test_matches_only_requires_bead_or_ticket(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = HandoffListFixture(Path(tmp))
+            result = fixture.run_script(SCRIPT, "--matches-only")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--matches-only requires --bead or --ticket", result.stderr)
+
+    def test_matches_only_no_match_omits_unrelated_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = HandoffListFixture(Path(tmp))
+            other_repo = Path(tmp) / "other-repo"
+            other_repo.mkdir()
+            subprocess.run(["git", "init", "-b", "main", str(other_repo)], check=True, capture_output=True)
+            fixture.add_handoff(0, "unrelated-current", beads="`repo-999`")
+            fixture.add_handoff(1, "unrelated-other", beads="`repo-1`", repo=other_repo)
+
+            result = fixture.run_script(SCRIPT, "--matches-only", "--bead", "repo-1")
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.section_headers(result.stdout), self.EXPECTED_SECTIONS)
+            self.assertEqual(section(result.stdout, "STORAGE"), ["canonical"])
+            self.assertEqual(section(result.stdout, "MATCHED-HANDOFFS"), [])
+            self.assertNotIn("unrelated-current", result.stdout)
+            self.assertNotIn("unrelated-other", result.stdout)
+
+    def test_matches_only_live_match_preserves_exact_matching_and_ordering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = HandoffListFixture(
+                Path(tmp),
+                "feature/merged\tmerged\t42\thttps://example.test/pr/42\t2026-01-01T00:00:00Z",
+            )
+            other_repo = Path(tmp) / "other-repo"
+            other_repo.mkdir()
+            subprocess.run(["git", "init", "-b", "main", str(other_repo)], check=True, capture_output=True)
+
+            older = fixture.add_handoff(2, "older-thread", branch="feature/a", beads="`repo-1`", time="09:00")
+            newer = fixture.add_handoff(1, "newer-thread", branch="feature/b", beads="`repo-1`", time="14:00")
+            merged = fixture.add_handoff(1, "merged-thread", branch="feature/merged", beads="`repo-1`", time="10:00")
+            fixture.add_handoff(0, "prefix-trap", branch="feature/c", beads="`repo-10`")
+            fixture.add_handoff(0, "wrong-owner", branch="feature/d", beads="`repo-1`", repo=other_repo)
+            fixture.add_handoff(0, "unrelated-noise", branch="feature/e", beads="`repo-99`")
+
+            offline = fixture.run_script(SCRIPT, "--matches-only", "--bead", "repo-1")
+            full_offline = fixture.run_script(SCRIPT, "--bead", "repo-1")
+            self.assertEqual(offline.returncode, 0, offline.stderr)
+            self.assertEqual(self.section_headers(offline.stdout), self.EXPECTED_SECTIONS)
+            self.assertEqual(
+                section(offline.stdout, "MATCHED-HANDOFFS"),
+                section(full_offline.stdout, "MATCHED-HANDOFFS"),
+            )
+            self.assertEqual(
+                [row.split("|")[0] for row in section(offline.stdout, "MATCHED-HANDOFFS")],
+                [newer, merged, older],
+            )
+            for omitted in ("prefix-trap", "wrong-owner", "unrelated-noise"):
+                self.assertNotIn(omitted, offline.stdout)
+
+            checked = fixture.run_script(SCRIPT, "--matches-only", "--check-branches", "--bead", "repo-1")
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertEqual(self.section_headers(checked.stdout), self.EXPECTED_SECTIONS)
+            self.assertEqual(
+                [row.split("|")[0] for row in section(checked.stdout, "MATCHED-HANDOFFS")],
+                [newer, older],
+            )
+            self.assertNotIn("merged-thread", checked.stdout)
+
+    def test_matches_only_partial_storage_preserves_warning_matches_and_exit_3(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = HandoffListFixture(Path(tmp))
+            live = fixture.add_handoff(0, "live-match", beads="`repo-1`")
+            fixture.add_handoff(1, "unrelated-noise", beads="`repo-2`")
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.mkdir()
+            fixture.legacy.parent.mkdir(parents=True, exist_ok=True)
+            fixture.legacy.symlink_to(elsewhere)
+
+            result = fixture.run_script(SCRIPT, "--matches-only", "--bead", "repo-1")
+
+            self.assertEqual(result.returncode, 3)
+            self.assertIn("partial", result.stderr)
+            self.assertEqual(self.section_headers(result.stdout), self.EXPECTED_SECTIONS)
+            self.assertEqual(section(result.stdout, "STORAGE"), ["partial"])
+            self.assertEqual(
+                section(result.stdout, "SOURCES"),
+                [f"canonical|{fixture.handoffs}|ok|2", f"legacy|{fixture.legacy}|unsafe|0"],
+            )
+            matched = section(result.stdout, "MATCHED-HANDOFFS")
+            self.assertEqual([row.split("|")[0] for row in matched], [live])
+            self.assertNotIn("unrelated-noise", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

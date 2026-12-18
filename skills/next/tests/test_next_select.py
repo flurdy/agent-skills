@@ -580,13 +580,23 @@ class NextSelectTest(WorkspaceFixture):
         handoff_list.parent.mkdir(parents=True)
         handoff_list.write_text(FAKE_HANDOFF_LIST, encoding="utf-8")
         handoff_list.chmod(0o755)
+        script = skills_root / "next" / "scripts" / "next-select"
+
+        offline = self.run_select(workspace, "handoff", "repo-b:dup-1", script=script)
+        self.assertEqual(offline.returncode, 0)
+        cwd_line, arguments = offline.stdout.split("---HANDOFF-ARGS---")
+        self.assertEqual(
+            Path(cwd_line.splitlines()[1]),
+            (self.base / "sources" / "repo-b").resolve(),
+        )
+        self.assertEqual(arguments.split(), ["--matches-only", "--bead", "dup-1"])
 
         result = self.run_select(
             workspace,
             "handoff",
             "repo-b:dup-1",
             "--check-branches",
-            script=skills_root / "next" / "scripts" / "next-select",
+            script=script,
         )
 
         self.assertEqual(result.returncode, 0)
@@ -595,7 +605,110 @@ class NextSelectTest(WorkspaceFixture):
             Path(cwd_line.splitlines()[1]),
             (self.base / "sources" / "repo-b").resolve(),
         )
-        self.assertEqual(arguments.split(), ["--bead", "dup-1", "--check-branches"])
+        self.assertEqual(
+            arguments.split(), ["--matches-only", "--bead", "dup-1", "--check-branches"]
+        )
+        self.assertEqual(self.update_calls(), [])
+
+    def write_handoff(
+        self,
+        repo: Path,
+        date: str,
+        slug: str,
+        *,
+        beads: str,
+        branch: str = "main",
+        time: str = "12:00",
+        directory: Path | None = None,
+    ) -> str:
+        target = directory or (self.home / ".agents" / "handoffs")
+        target.mkdir(parents=True, exist_ok=True)
+        filename = f"{date}-{slug}.md"
+        (target / filename).write_text(
+            f"# Resume: {slug} — {date} {time}\n\n"
+            f"**Where to pick up:** `{repo}` on branch `{branch}`\n"
+            f"**Repo root:** `{repo}`\n"
+            f"**Beads:** {beads}\n"
+            f"**Jira:** —\n"
+            f"**PRs:** —\n",
+            encoding="utf-8",
+        )
+        return filename
+
+    @staticmethod
+    def handoff_section(output: str, name: str) -> list[str]:
+        marker = f"---{name}---"
+        lines = output.splitlines()
+        start = lines.index(marker) + 1
+        end = next((i for i in range(start, len(lines)) if lines[i].startswith("---")), len(lines))
+        return lines[start:end]
+
+    def test_handoff_no_match_omits_unrelated_inventory(self) -> None:
+        workspace = self.colliding_workspace()
+        repo_a = (self.base / "sources" / "repo-a").resolve()
+        repo_b = (self.base / "sources" / "repo-b").resolve()
+        self.write_handoff(repo_b, "2026-06-01", "unrelated-b", beads="`other-99`")
+        self.write_handoff(repo_a, "2026-06-01", "other-owner-dup", beads="`dup-1`")
+
+        result = self.run_select(workspace, "handoff", "repo-b:dup-1")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [line for line in result.stdout.splitlines() if line.startswith("---")],
+            ["---STORAGE---", "---SOURCES---", "---MATCHED-HANDOFFS---"],
+        )
+        self.assertEqual(self.handoff_section(result.stdout, "STORAGE"), ["canonical"])
+        self.assertEqual(self.handoff_section(result.stdout, "MATCHED-HANDOFFS"), [])
+        self.assertNotIn("unrelated-b", result.stdout)
+        self.assertNotIn("other-owner-dup", result.stdout)
+        self.assertEqual(self.update_calls(), [])
+
+    def test_handoff_live_match_preserves_owner_matching_and_newest_first_order(self) -> None:
+        workspace = self.colliding_workspace()
+        repo_a = (self.base / "sources" / "repo-a").resolve()
+        repo_b = (self.base / "sources" / "repo-b").resolve()
+        older = self.write_handoff(repo_b, "2026-06-01", "first-pass", beads="`dup-1`", branch="feat/a", time="09:00")
+        newer = self.write_handoff(repo_b, "2026-06-02", "second-pass", beads="`dup-1`", branch="feat/b", time="15:00")
+        self.write_handoff(repo_a, "2026-06-03", "repo-a-dup", beads="`dup-1`", branch="feat/a")
+        self.write_handoff(repo_b, "2026-06-03", "unrelated-b", beads="`other-99`")
+
+        result = self.run_select(workspace, "handoff", "repo-b:dup-1")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            [line for line in result.stdout.splitlines() if line.startswith("---")],
+            ["---STORAGE---", "---SOURCES---", "---MATCHED-HANDOFFS---"],
+        )
+        matched = self.handoff_section(result.stdout, "MATCHED-HANDOFFS")
+        self.assertEqual([row.split("|")[0] for row in matched], [newer, older])
+        self.assertNotIn("repo-a-dup", result.stdout)
+        self.assertNotIn("unrelated-b", result.stdout)
+        self.assertEqual(self.update_calls(), [])
+
+    def test_handoff_partial_storage_preserves_warning_matches_and_exit_3(self) -> None:
+        workspace = self.colliding_workspace()
+        repo_b = (self.base / "sources" / "repo-b").resolve()
+        live = self.write_handoff(repo_b, "2026-06-02", "live-match", beads="`dup-1`")
+        self.write_handoff(repo_b, "2026-06-01", "unrelated-b", beads="`other-99`")
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        legacy = self.home / ".claude" / "handoffs"
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.symlink_to(elsewhere)
+
+        result = self.run_select(workspace, "handoff", "repo-b:dup-1")
+
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("partial", result.stderr)
+        self.assertEqual(
+            [line for line in result.stdout.splitlines() if line.startswith("---")],
+            ["---STORAGE---", "---SOURCES---", "---MATCHED-HANDOFFS---"],
+        )
+        self.assertEqual(self.handoff_section(result.stdout, "STORAGE"), ["partial"])
+        self.assertIn(f"legacy|{legacy}|unsafe|0", self.handoff_section(result.stdout, "SOURCES"))
+        matched = self.handoff_section(result.stdout, "MATCHED-HANDOFFS")
+        self.assertEqual([row.split("|")[0] for row in matched], [live])
+        self.assertNotIn("unrelated-b", result.stdout)
         self.assertEqual(self.update_calls(), [])
 
     def test_local_mode_keeps_shorthand_and_store_fallback_behavior(self) -> None:

@@ -4,7 +4,7 @@
 # and exact path. Sections delimited by `---<NAME>---` markers. Companion to the
 # wrap-up skill. Exit 3 means the inventory is partial (see ---SOURCES---).
 #
-# Usage: list.sh [--recent-days N] [--retention-days N] [--stale-days N] [--summary-only] [--bead ID] [--ticket KEY]
+# Usage: list.sh [--recent-days N] [--retention-days N] [--stale-days N] [--summary-only] [--matches-only] [--bead ID] [--ticket KEY]
 #   --recent-days N   override the "recent" window (default: 3, with Mon=3, Tue=4
 #                     weekend buffer to mirror gh-pr-list-closed.sh)
 #   --retention-days N retain context after handoff/completion (default: 14 days)
@@ -12,6 +12,9 @@
 #                     handoffs (default/minimum: retention window; never auto-archives)
 #   --summary-only    suppress per-file lines in the HANDOFFS section (landscape's
 #                     footer only needs the SUMMARY counts)
+#   --matches-only    requires --bead or --ticket; emit only STORAGE, SOURCES, and
+#                     MATCHED-HANDOFFS (omits unrelated inventory and summaries while
+#                     preserving exact matching, ordering, partial warnings and exit 3)
 #   --bead ID         emit a `---MATCHED-HANDOFFS---` section: current-repo, active
 #   --ticket KEY      handoffs whose `**Beads:**` / `**Jira:**` header field contains
 #                     an exact ID/KEY token. Lets /next and /start-ticket surface
@@ -117,6 +120,7 @@ RECENT_DAYS=""
 RETENTION_DAYS="14"
 STALE_DAYS=""
 SUMMARY_ONLY=0
+MATCHES_ONLY=0
 CHECK_BRANCHES=0
 MATCH_BEAD=""
 MATCH_TICKET=""
@@ -131,6 +135,7 @@ while [ $# -gt 0 ]; do
             RETENTION_DAYS="$2"; shift 2 ;;
         --stale-days) STALE_DAYS="$2"; shift 2 ;;
         --summary-only) SUMMARY_ONLY=1; shift ;;
+        --matches-only) MATCHES_ONLY=1; shift ;;
         --check-branches) CHECK_BRANCHES=1; shift ;;
         --bead) MATCH_BEAD="$2"; shift 2 ;;
         --ticket) MATCH_TICKET="$2"; shift 2 ;;
@@ -141,6 +146,10 @@ done
 # per-file Beads/Jira grep and the MATCHED-HANDOFFS section.
 MATCH_FILTER=""
 [ -n "$MATCH_BEAD" ] || [ -n "$MATCH_TICKET" ] && MATCH_FILTER=1
+if [ "$MATCHES_ONLY" -eq 1 ] && [ -z "$MATCH_FILTER" ]; then
+    echo "ERROR: --matches-only requires --bead or --ticket" >&2
+    exit 2
+fi
 
 # True when handoff field $1 (e.g. "`bd-123`, `bd-124`") contains the exact
 # token $2. Backticks and commas are flattened to spaces, then each token is
@@ -520,7 +529,7 @@ setup_beads "."
 WS_KEYS=()
 WS_DISPLAYS=()
 WS_PATHS=()
-if [ "$CURRENT_IS_REPO" -eq 1 ]; then
+if [ "$MATCHES_ONLY" -eq 0 ] && [ "$CURRENT_IS_REPO" -eq 1 ]; then
     MR_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../wrap-up/scripts" 2>/dev/null && pwd)/multirepo.sh"
     if [ -x "$MR_SCRIPT" ]; then
         ws_root=""
@@ -623,27 +632,29 @@ branch_state() {
     echo "live"
 }
 
-echo "---CURRENT-REPO---"
-echo "$CURRENT_REPO_KEY"
+if [ "$MATCHES_ONLY" -eq 0 ]; then
+    echo "---CURRENT-REPO---"
+    echo "$CURRENT_REPO_KEY"
 
-echo "---CURRENT-REPO-DISPLAY---"
-echo "$CURRENT_REPO_DISPLAY"
+    echo "---CURRENT-REPO-DISPLAY---"
+    echo "$CURRENT_REPO_DISPLAY"
 
-echo "---CURRENT-REPO-KIND---"
-echo "$CURRENT_KIND"
+    echo "---CURRENT-REPO-KIND---"
+    echo "$CURRENT_KIND"
 
-echo "---RECENT-WINDOW-DAYS---"
-echo "$RECENT_DAYS"
+    echo "---RECENT-WINDOW-DAYS---"
+    echo "$RECENT_DAYS"
 
-echo "---RETENTION-DAYS---"
-echo "$RETENTION_DAYS"
-echo "---AS-OF-DATE---"
-echo "$TODAY"
-echo "---STALE-DAYS---"
-echo "$STALE_DAYS"
+    echo "---RETENTION-DAYS---"
+    echo "$RETENTION_DAYS"
+    echo "---AS-OF-DATE---"
+    echo "$TODAY"
+    echo "---STALE-DAYS---"
+    echo "$STALE_DAYS"
 
-echo "---HANDOFFS-DIR---"
-echo "$HANDOFFS_DIR"
+    echo "---HANDOFFS-DIR---"
+    echo "$HANDOFFS_DIR"
+fi
 
 echo "---STORAGE---"
 echo "$STORAGE_STATUS"
@@ -655,8 +666,10 @@ for line in "${SOURCE_LINES[@]}"; do
     echo "$line"
 done
 
-echo "---CUTOFF---"
-echo "$CUTOFF"
+if [ "$MATCHES_ONLY" -eq 0 ]; then
+    echo "---CUTOFF---"
+    echo "$CUTOFF"
+fi
 
 TOTAL=0
 CUR_TOTAL=0
@@ -1274,101 +1287,103 @@ if [ "${#WS_KEYS[@]}" -gt 0 ]; then
     done
 fi
 
-# --- Emit per-handoff lines (newest first; suppressed in --summary-only) ---
-echo "---HANDOFFS---"
-if [ "$SUMMARY_ONLY" -eq 0 ]; then
-    i=0
-    while [ "$i" -lt "$N" ]; do
-        emit_record "${R_FILE[$i]}" "${R_DATE[$i]}" "${R_SLUG[$i]}" "${R_CWD[$i]}" "${R_BRANCH[$i]}" "${R_REPO[$i]}" "${R_EXISTS[$i]}" "${R_SUPBY[$i]}" "${R_SUPREASON[$i]}" "${R_STATE[$i]}" "${R_PRSTATE[$i]}" "${R_PRNUM[$i]}" "${R_PRURL[$i]}" "${R_ARCHCLASS[$i]}" "${R_TIME[$i]}" "${R_BEADS[$i]}" "${R_JIRA[$i]}" "${R_BEADSDONE[$i]}" "${R_DELIV[$i]}" "${R_BEADSPROGRESS[$i]}" "${R_NEEDSREVIEW[$i]}" "${R_NEEDSAGEREVIEW[$i]}" "${R_SOURCE[$i]}" "${R_PATH[$i]}" "${R_MATCH[$i]}"
-        i=$((i+1))
+if [ "$MATCHES_ONLY" -eq 0 ]; then
+    # --- Emit per-handoff lines (newest first; suppressed in --summary-only) ---
+    echo "---HANDOFFS---"
+    if [ "$SUMMARY_ONLY" -eq 0 ]; then
+        i=0
+        while [ "$i" -lt "$N" ]; do
+            emit_record "${R_FILE[$i]}" "${R_DATE[$i]}" "${R_SLUG[$i]}" "${R_CWD[$i]}" "${R_BRANCH[$i]}" "${R_REPO[$i]}" "${R_EXISTS[$i]}" "${R_SUPBY[$i]}" "${R_SUPREASON[$i]}" "${R_STATE[$i]}" "${R_PRSTATE[$i]}" "${R_PRNUM[$i]}" "${R_PRURL[$i]}" "${R_ARCHCLASS[$i]}" "${R_TIME[$i]}" "${R_BEADS[$i]}" "${R_JIRA[$i]}" "${R_BEADSDONE[$i]}" "${R_DELIV[$i]}" "${R_BEADSPROGRESS[$i]}" "${R_NEEDSREVIEW[$i]}" "${R_NEEDSAGEREVIEW[$i]}" "${R_SOURCE[$i]}" "${R_PATH[$i]}" "${R_MATCH[$i]}"
+            i=$((i+1))
+        done
+    fi
+
+    # Newest current-repo handoff (the "last session"), or empty line if none.
+    echo "---CURRENT-REPO-LATEST---"
+    if [ -n "$LATEST_DATE" ]; then
+        emit_record "${LATEST_SLUG}" "${LATEST_BRANCH}" "${LATEST_DATE}"
+    fi
+
+    # Recent active current-repo handoffs (newest first) — the live threads behind
+    # current_repo_recent_live. One `{slug}|{branch}|{date}|{time}` line each. The
+    # first live row may differ from CURRENT-REPO-LATEST when the newest handoff has
+    # already completed. Empty when there are none.
+    echo "---CURRENT-REPO-LIVE---"
+    if [ "${#CUR_LIVE_LINES[@]}" -gt 0 ]; then
+        for line in "${CUR_LIVE_LINES[@]}"; do
+            echo "$line"
+        done
+    fi
+
+    echo "---SUMMARY---"
+    echo "total=${TOTAL}"
+    echo "current_repo_total=${CUR_TOTAL}"
+    echo "current_repo_recent=${CUR_RECENT}"
+    echo "current_repo_recent_live=${CUR_RECENT_LIVE}"
+    echo "current_repo_pruned=${CUR_PRUNED}"
+    echo "current_repo_superseded=${CUR_SUPERSEDED}"
+    echo "current_repo_stale=${CUR_STALE}"
+    echo "current_repo_age_review=${CUR_AGE_REVIEW}"
+    echo "other_repos=${#OTHER_KEYS[@]}"
+    echo "pruned_total=${PRUNED_TOTAL}"
+    echo "superseded_total=${SUPERSEDED_TOTAL}"
+    echo "unresolved=${UNRESOLVED_COUNT}"
+    echo "workspace_members=${#WS_KEYS[@]}"
+    echo "workspace_member_handoffs=${WS_HANDOFF_COUNT}"
+    echo "workspace_member_stale=${WS_STALE}"
+    echo "workspace_member_age_review=${WS_AGE_REVIEW}"
+    echo "workspace_classified=${WS_CLASSIFIED}"
+    echo "legacy_total=${LEGACY_TOTAL}"
+    echo "source_collisions=${#COLLISION_LINES[@]}"
+
+    echo "---OTHER-REPOS---"
+    # Sort other-repos by count desc, then by display name asc.
+    # NOTE: workspace members still appear here. Keeping this section unfiltered is
+    # deliberate — five skills parse it, and silently shrinking it would change their
+    # output. Callers that render the WORKSPACE-MEMBER sections should subtract these.
+    for i in "${!OTHER_KEYS[@]}"; do
+        emit_record "${OTHER_COUNTS[$i]}" "${OTHER_DISPLAYS[$i]}" "${OTHER_KEYS[$i]}"
+    done | sort -t'|' -k1,1nr -k2,2 | awk -F'|' '{print $3"|"$1"|"$2}'
+
+    # --- Workspace members ---------------------------------------------------------
+    # The member repos of the multi-repo workspace the cwd belongs to (empty when the
+    # cwd isn't in one). `{repo-key}|{display}|{path}|{handoff-count}`, in .mgit.conf
+    # order. The root repo is excluded — it's the current repo.
+    echo "---WORKSPACE-MEMBER-REPOS---"
+    mi=0
+    while [ "$mi" -lt "${#WS_KEYS[@]}" ]; do
+        c=0
+        i=0
+        while [ "$i" -lt "$N" ]; do
+            [ "${R_REPO[$i]}" = "${WS_KEYS[$mi]}" ] && c=$((c+1))
+            i=$((i+1))
+        done
+        emit_record "${WS_KEYS[$mi]}" "${WS_DISPLAYS[$mi]}" "${WS_PATHS[$mi]}" "${c}"
+        mi=$((mi+1))
     done
-fi
 
-# Newest current-repo handoff (the "last session"), or empty line if none.
-echo "---CURRENT-REPO-LATEST---"
-if [ -n "$LATEST_DATE" ]; then
-    emit_record "${LATEST_SLUG}" "${LATEST_BRANCH}" "${LATEST_DATE}"
-fi
+    # Handoffs belonging to a workspace member (newest first). Same 24 fields as
+    # ---HANDOFFS---, plus `{member-display}|{member-path}` appended, so a caller can
+    # reuse its existing parser and read two extra fields; the member path stays the
+    # final field. It is what a picker must `cd` to before acting — these rows are
+    # pickable, but only from inside their own repo.
+    echo "---WORKSPACE-MEMBER-HANDOFFS---"
+    if [ "$SUMMARY_ONLY" -eq 0 ]; then
+        i=0
+        while [ "$i" -lt "$N" ]; do
+            if wi=$(ws_index_for_key "${R_REPO[$i]}"); then
+                emit_record "${R_FILE[$i]}" "${R_DATE[$i]}" "${R_SLUG[$i]}" "${R_CWD[$i]}" "${R_BRANCH[$i]}" "${R_REPO[$i]}" "${R_EXISTS[$i]}" "${R_SUPBY[$i]}" "${R_SUPREASON[$i]}" "${R_STATE[$i]}" "${R_PRSTATE[$i]}" "${R_PRNUM[$i]}" "${R_PRURL[$i]}" "${R_ARCHCLASS[$i]}" "${R_TIME[$i]}" "${R_BEADS[$i]}" "${R_JIRA[$i]}" "${R_BEADSDONE[$i]}" "${R_DELIV[$i]}" "${R_BEADSPROGRESS[$i]}" "${R_NEEDSREVIEW[$i]}" "${R_NEEDSAGEREVIEW[$i]}" "${R_SOURCE[$i]}" "${R_PATH[$i]}" "${WS_DISPLAYS[$wi]}" "${WS_PATHS[$wi]}"
+            fi
+            i=$((i+1))
+        done
+    fi
 
-# Recent active current-repo handoffs (newest first) — the live threads behind
-# current_repo_recent_live. One `{slug}|{branch}|{date}|{time}` line each. The
-# first live row may differ from CURRENT-REPO-LATEST when the newest handoff has
-# already completed. Empty when there are none.
-echo "---CURRENT-REPO-LIVE---"
-if [ "${#CUR_LIVE_LINES[@]}" -gt 0 ]; then
-    for line in "${CUR_LIVE_LINES[@]}"; do
-        echo "$line"
-    done
-fi
-
-echo "---SUMMARY---"
-echo "total=${TOTAL}"
-echo "current_repo_total=${CUR_TOTAL}"
-echo "current_repo_recent=${CUR_RECENT}"
-echo "current_repo_recent_live=${CUR_RECENT_LIVE}"
-echo "current_repo_pruned=${CUR_PRUNED}"
-echo "current_repo_superseded=${CUR_SUPERSEDED}"
-echo "current_repo_stale=${CUR_STALE}"
-echo "current_repo_age_review=${CUR_AGE_REVIEW}"
-echo "other_repos=${#OTHER_KEYS[@]}"
-echo "pruned_total=${PRUNED_TOTAL}"
-echo "superseded_total=${SUPERSEDED_TOTAL}"
-echo "unresolved=${UNRESOLVED_COUNT}"
-echo "workspace_members=${#WS_KEYS[@]}"
-echo "workspace_member_handoffs=${WS_HANDOFF_COUNT}"
-echo "workspace_member_stale=${WS_STALE}"
-echo "workspace_member_age_review=${WS_AGE_REVIEW}"
-echo "workspace_classified=${WS_CLASSIFIED}"
-echo "legacy_total=${LEGACY_TOTAL}"
-echo "source_collisions=${#COLLISION_LINES[@]}"
-
-echo "---OTHER-REPOS---"
-# Sort other-repos by count desc, then by display name asc.
-# NOTE: workspace members still appear here. Keeping this section unfiltered is
-# deliberate — five skills parse it, and silently shrinking it would change their
-# output. Callers that render the WORKSPACE-MEMBER sections should subtract these.
-for i in "${!OTHER_KEYS[@]}"; do
-    emit_record "${OTHER_COUNTS[$i]}" "${OTHER_DISPLAYS[$i]}" "${OTHER_KEYS[$i]}"
-done | sort -t'|' -k1,1nr -k2,2 | awk -F'|' '{print $3"|"$1"|"$2}'
-
-# --- Workspace members ---------------------------------------------------------
-# The member repos of the multi-repo workspace the cwd belongs to (empty when the
-# cwd isn't in one). `{repo-key}|{display}|{path}|{handoff-count}`, in .mgit.conf
-# order. The root repo is excluded — it's the current repo.
-echo "---WORKSPACE-MEMBER-REPOS---"
-mi=0
-while [ "$mi" -lt "${#WS_KEYS[@]}" ]; do
-    c=0
-    i=0
-    while [ "$i" -lt "$N" ]; do
-        [ "${R_REPO[$i]}" = "${WS_KEYS[$mi]}" ] && c=$((c+1))
-        i=$((i+1))
-    done
-    emit_record "${WS_KEYS[$mi]}" "${WS_DISPLAYS[$mi]}" "${WS_PATHS[$mi]}" "${c}"
-    mi=$((mi+1))
-done
-
-# Handoffs belonging to a workspace member (newest first). Same 24 fields as
-# ---HANDOFFS---, plus `{member-display}|{member-path}` appended, so a caller can
-# reuse its existing parser and read two extra fields; the member path stays the
-# final field. It is what a picker must `cd` to before acting — these rows are
-# pickable, but only from inside their own repo.
-echo "---WORKSPACE-MEMBER-HANDOFFS---"
-if [ "$SUMMARY_ONLY" -eq 0 ]; then
-    i=0
-    while [ "$i" -lt "$N" ]; do
-        if wi=$(ws_index_for_key "${R_REPO[$i]}"); then
-            emit_record "${R_FILE[$i]}" "${R_DATE[$i]}" "${R_SLUG[$i]}" "${R_CWD[$i]}" "${R_BRANCH[$i]}" "${R_REPO[$i]}" "${R_EXISTS[$i]}" "${R_SUPBY[$i]}" "${R_SUPREASON[$i]}" "${R_STATE[$i]}" "${R_PRSTATE[$i]}" "${R_PRNUM[$i]}" "${R_PRURL[$i]}" "${R_ARCHCLASS[$i]}" "${R_TIME[$i]}" "${R_BEADS[$i]}" "${R_JIRA[$i]}" "${R_BEADSDONE[$i]}" "${R_DELIV[$i]}" "${R_BEADSPROGRESS[$i]}" "${R_NEEDSREVIEW[$i]}" "${R_NEEDSAGEREVIEW[$i]}" "${R_SOURCE[$i]}" "${R_PATH[$i]}" "${WS_DISPLAYS[$wi]}" "${WS_PATHS[$wi]}"
-        fi
-        i=$((i+1))
-    done
-fi
-
-echo "---SOURCE-COLLISIONS---"
-if [ "${#COLLISION_LINES[@]}" -gt 0 ]; then
-    for line in "${COLLISION_LINES[@]}"; do
-        echo "$line"
-    done
+    echo "---SOURCE-COLLISIONS---"
+    if [ "${#COLLISION_LINES[@]}" -gt 0 ]; then
+        for line in "${COLLISION_LINES[@]}"; do
+            echo "$line"
+        done
+    fi
 fi
 
 # --- Matched handoffs (only under --bead/--ticket) ------------------------
