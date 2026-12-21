@@ -119,6 +119,20 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(candidate["extensionCompatibility"], "unverified")
         self.assertEqual(result["interaction"]["primaryAction"]["kind"], "inspect-availability")
 
+    def test_candidate_minimum_uses_path_cli_not_a_newer_cask_or_npm(self):
+        self.router["tiers"]["standard"]["candidates"][1]["model"] = "pi-claude-cli/claude-sonnet-9-1"
+        self.dev["anthropic"] = {"models": {
+            "claude-sonnet-9-1": {"release_date": "2025-01-01"},
+            "claude-sonnet-9-2": {"release_date": "2025-02-01"}}}
+        self.base["claudeHomebrew"] = {"installedVersion": "2.1.500", "npmLatestVersion": "2.1.501"}
+        result = self.audit(claude_result={
+            "client": {"status": "ok", "installedVersion": "2.1.499"},
+            "documentation": {"status": "ok", "url": "https://example.test/models", "versionRequirements": [
+                {"modelLabel": "Sonnet 9.2", "minimumVersion": "2.1.500", "quote": "Synthetic requirement"}]}})
+        lead = next(row for row in result["interaction"]["opportunities"] if row["to"] == "pi-claude-cli/claude-sonnet-9-2")
+        self.assertEqual(lead["claudeClientSupport"]["status"], "minimum-version-mismatch")
+        self.assertIsNone(lead["piAvailable"])
+
     def test_public_extension_successor_cannot_authorize_a_runtime_preview(self):
         before, after = "pi-claude-cli/claude-sonnet-9-1", "pi-claude-cli/claude-sonnet-9-2"
         self.router["tiers"]["standard"]["candidates"][1]["model"] = before

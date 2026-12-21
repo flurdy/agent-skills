@@ -70,6 +70,14 @@ class ClaudeDiscoveryTests(unittest.TestCase):
         self.assertEqual(CLAUDE.client_support("claude-sonnet-9-1", self.collect(version="2.1.500 (Claude Code)"))["status"], "minimum-version-met")
         self.assertEqual(CLAUDE.client_support("claude-sonnet-9-1", self.collect(status="unavailable", version=""))["status"], "unverified")
 
+    def test_one_cli_minimum_can_cover_two_models(self):
+        quote = "Use Claude Code v2.1.500 or later with Opus 9.3 and Sonnet 9.3"
+        result = self.collect(docs=DOCS + quote + ".")
+        for model in ("claude-opus-9-3", "claude-sonnet-9-3"):
+            support = CLAUDE.client_support(model, result)
+            self.assertEqual(support["status"], "minimum-version-mismatch")
+            self.assertEqual(support["citation"]["quote"], quote)
+
     def test_missing_timeout_malformed_and_oversized_version_never_leak_output(self):
         for status in ("unavailable", "timeout", "failed", "output-limit"):
             with self.subTest(status=status):

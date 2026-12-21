@@ -67,6 +67,12 @@ cat > "$TMP_DIR/bin/brew" <<'FAKE_BREW'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$BREW_LOG"
+[[ "$HOMEBREW_NO_AUTO_UPDATE" == 1 ]] || exit 2
+if [[ "$*" == 'info --cask --json=v2 claude-code@latest' ]]; then
+  printf '{"casks":[{"token":"%s","tap":"%s","installed":%s,"version":"2.1.498","outdated":false}]}\n' \
+    "${CASK_TOKEN:-claude-code@latest}" "${CASK_TAP:-homebrew/cask}" "${CASK_INSTALLED:-\"2.1.498\"}"
+  exit 0
+fi
 [[ "$1" == "info" && "$2" == "--json=v2" && "$3" == "pi-coding-agent" ]] || exit 2
 outdated="${BREW_OUTDATED:-true}"
 cat <<JSON
@@ -80,6 +86,12 @@ cat > "$TMP_DIR/bin/gh" <<'FAKE_GH'
 set -euo pipefail
 printf '%s\n' "$1 $2" >> "$GH_LOG"
 [[ "$1 $2" == "api graphql" ]] || exit 2
+if [[ "$*" == *'repo:Homebrew/homebrew-cask '* ]]; then
+  [[ "$*" == *'in:title "claude-code@latest"'* ]] || exit 2
+  [[ "${CASK_GH:-ok}" == ok ]] || exit 4
+  printf '%s\n' '{"data":{"repository":{"mergeQueue":null},"search":{"nodes":[{"number":51,"title":"claude-code 2.1.600","state":"OPEN"},{"number":50,"title":"claude-code@latest 2.1.501","state":"OPEN","createdAt":"2026-01-03T00:00:00Z"}]}}}'
+  exit 0
+fi
 queued='{"number":42,"title":"pi-coding-agent 0.83.0","url":"https://github.com/Homebrew/homebrew-core/pull/42","state":"OPEN","isDraft":false,"createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-01-03T02:00:00Z","closedAt":null,"mergedAt":null,"reviewDecision":"APPROVED","mergeQueueEntry":{"state":"QUEUED","position":1,"enqueuedAt":"2026-01-03T01:00:00Z"},"commits":{"nodes":[]}}'
 merged='{"number":41,"title":"pi-coding-agent 0.82.0","url":"https://github.com/Homebrew/homebrew-core/pull/41","state":"MERGED","isDraft":false,"createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-02T01:00:00Z","closedAt":"2026-01-02T01:00:00Z","mergedAt":"2026-01-02T01:00:00Z","reviewDecision":"APPROVED","mergeQueueEntry":null,"commits":{"nodes":[]}}'
 case "${GH_CASE:-queued}" in
@@ -167,7 +179,8 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-[[ -n "$url" && -n "$output" ]] || exit 2
+[[ -n "$url" ]] || exit 2
+output="${output:-/dev/stdout}"
 printf '%s\n' "$url" >> "$CURL_LOG"
 case "$url" in
   https://fixture.test/models)
@@ -193,6 +206,12 @@ JSON
 ### Versions
 Sonnet 9.1 requires Claude Code v2.1.500 or later.
 DOCS
+    ;;
+  https://registry.npmjs.org/@anthropic-ai%2Fclaude-code/latest)
+    printf '{"version":"%s"}\n' "${CLAUDE_NPM:-2.1.501}" > "$output"
+    ;;
+  https://formulae.brew.sh/api/cask/claude-code@latest.json)
+    printf '{"token":"claude-code@latest","tap":"homebrew/cask","version":"%s"}\n' "${CASK_PUBLIC:-2.1.500}" > "$output"
     ;;
   https://fixture.test/pi-latest)
     printf '%s\n' '{"version":"0.81.0"}' > "$output"
@@ -339,9 +358,18 @@ jq -e '
   (.recentOpenRouterByNamespace.qwen[0].model == "qwen/new-reasoner") and
   (.recentOpenRouterByNamespace | has("google") and (has("~google") | not))
 ' <<< "$result_json" >/dev/null || fail "hybrid audit output was incorrect"
-[[ "$(wc -l < "$CURL_LOG" | tr -d '[:space:]')" -eq 5 ]] || \
-  fail "hybrid mode did not make exactly five public metadata requests"
-[[ "$(cat "$GH_LOG")" == "api graphql" ]] || fail "hybrid mode did not make exactly one GitHub query"
+jq -e '
+  .sources.claudeHomebrew.status == "ok" and .sources.claudeHomebrew.cask == "claude-code@latest" and
+  .sources.claudeHomebrewCaskApi.status == "ok" and .sources.claudeHomebrewPullRequests.status == "ok" and
+  .sources.claudeRelease.status == "ok" and
+  (.claudeHomebrew | .cliVersion == "2.1.499" and .installedVersion == "2.1.498" and
+    .localStableVersion == "2.1.498" and .publicStableVersion == "2.1.500" and .npmLatestVersion == "2.1.501" and
+    .behind == true and .localMetadataStale == true and .latestBumpPullRequest.number == 50) and
+  any(.interaction.housekeeping[]; .kind == "claude-homebrew-bump" and .number == 50) and
+  any(.interaction.housekeeping[]; .kind == "claude-update" and .candidate == "2.1.500")
+' <<< "$result_json" >/dev/null || fail "Claude cask, CLI and bump evidence were not separated"
+[[ "$(wc -l < "$CURL_LOG" | tr -d '[:space:]')" -eq 7 ]] || fail "expected seven public metadata requests"
+[[ "$(grep -c '^api graphql$' "$GH_LOG")" == 2 ]] || fail "expected one GitHub query per official install"
 jq -e '.sources.claudeClient.installedVersion == "2.1.499" and
   .sources.claudeDocumentation.status == "ok" and
   .claudeDiscovery.inventory.status == "not-assessed" and
@@ -350,8 +378,11 @@ grep -Fqx -- 'info --json=v2 pi-coding-agent' "$BREW_LOG" || \
   fail "hybrid mode did not inspect Homebrew formula metadata"
 
 # npm released, upstream formula not yet bumped, bump PR waiting in the merge queue.
-result_json="$(BREW_OUTDATED=false BREW_PUBLIC_VERSION=0.80.0 "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+result_json="$(CASK_PUBLIC=2.1.498 BREW_OUTDATED=false BREW_PUBLIC_VERSION=0.80.0 "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
 jq -e '
+  .claudeHomebrew.behind == false and .claudeHomebrew.localMetadataStale == false and
+  .claudeHomebrewUpdateAvailable == false and .claudeNpmUpdateAvailable == true and
+  any(.interaction.housekeeping[]; .kind == "claude-npm-ahead-of-homebrew") and
   .sources.homebrew.status == "ok" and
   .piNpmUpdateAvailable == true and
   .piHomebrewUpdateAvailable == false and
@@ -382,14 +413,28 @@ done
 
 : > "$CURL_LOG"
 : > "$GH_LOG"
-result_json="$(BREW_TAP=example/tap "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+result_json="$(CASK_TAP=example/tap BREW_TAP=example/tap "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
 jq -e '
   .sources.homebrewFormulaApi.status == "not-applicable" and
   .sources.homebrewPullRequests.status == "not-applicable" and
   .piHomebrew.publicStableVersion == null and .piHomebrew.behind == true
 ' <<< "$result_json" >/dev/null || fail "non-core tap was treated as homebrew-core"
 [[ ! -s "$GH_LOG" ]] || fail "non-core tap queried GitHub"
-! grep -q brew-formula "$CURL_LOG" || fail "non-core tap queried the formula API"
+! grep -Eq 'brew-formula|api/cask/' "$CURL_LOG" || fail "non-official tap queried public Homebrew metadata"
+
+result_json="$(CASK_TOKEN=claude-code "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+jq -e '.sources.claudeHomebrew.status == "error" and .claudeHomebrew.installedVersion == null and
+  .sources.claudeHomebrewPullRequests.status == "not-applicable" and .claudeHomebrewUpdateAvailable == null' \
+  <<< "$result_json" >/dev/null || fail "wrong cask accepted"
+result_json="$(CASK_INSTALLED=null "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+jq -e '.sources.claudeHomebrew.status == "not-installed" and .claudeHomebrew.behind == null and
+  .sources.claudeHomebrewPullRequests.status == "not-applicable" and .sources.claudeHomebrewCaskApi.status == "not-applicable" and
+  .claudeHomebrew.cliVersion == "2.1.499" and .piHomebrew.latestBumpPullRequest.number == 42' <<< "$result_json" >/dev/null || fail "absent cask"
+result_json="$(CASK_PUBLIC=bad CLAUDE_NPM=bad CASK_GH=denied "${RUN_ENV[@]}" "$HELPER" "${COMMON_ARGS[@]}")"
+jq -e '.sources.claudeHomebrewCaskApi.status == "error" and .sources.claudeRelease.status == "error" and
+  .sources.claudeHomebrewPullRequests.status == "unauthenticated" and .claudeHomebrew.latestBumpPullRequest == null and
+  .claudeHomebrew.localMetadataStale == null and .claudeHomebrew.behind == false and
+  .piHomebrew.behind == true' <<< "$result_json" >/dev/null || fail "Claude lookup failure isolation"
 
 CLAUDE_ROUTER="$TMP_DIR/claude-router.json"
 printf '%s\n' '{"tiers":{"standard":{"candidates":[
@@ -421,6 +466,10 @@ jq -e '
   .sources.openRouter.status == "skipped" and
   .sources.piRelease.status == "skipped" and
   .sources.claudeDocumentation.status == "skipped" and
+  .sources.claudeRelease.status == "skipped" and .sources.claudeHomebrewCaskApi.status == "skipped" and
+  .sources.claudeHomebrewPullRequests.status == "skipped" and .claudeHomebrew.localStableVersion == "2.1.498" and
+  .claudeHomebrew.publicStableVersion == null and .claudeHomebrew.npmLatestVersion == null and
+  .claudeNpmUpdateAvailable == null and .claudeHomebrewUpdateAvailable == false and
   .sources.homebrew.status == "ok" and
   .piUpdateAvailable == true and
   .piNpmUpdateAvailable == false and

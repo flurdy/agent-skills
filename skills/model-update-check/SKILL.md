@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/model-update-check/scripts/model-upda
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.9.1"
+version: "1.10.0"
 author: "flurdy"
 ---
 
@@ -45,12 +45,15 @@ sources/candidates. Do not use ad-hoc authenticated model APIs or inspect creden
 
 Default mode fetches bounded, public metadata from models.dev, OpenRouter, npm and the official
 Claude model-configuration documentation, without API keys or curl user configuration. Local Homebrew
-metadata is read with auto-update disabled. For a `homebrew/core` Pi installation, hybrid mode also
-fetches the public formula from formulae.brew.sh (15 s/1 MiB) and runs one read-only `gh api graphql`
-search of Homebrew/homebrew-core bump pull requests through the user's existing `gh` login (20 s/1 MiB).
-The helper never reads, prints or stores the token; `gh` missing, unauthenticated (exit 4), timed out
-or failing stays explicit in `sources.homebrewPullRequests.status` and never affects the model review.
-Other taps are `not-applicable`. Offline skips these network fetches. Both modes use bounded native `pi --offline --list-models`
+metadata is read with auto-update disabled. Hybrid mode checks npm latest for both Pi and
+`@anthropic-ai/claude-code`. For each installed official Homebrew package it fetches public metadata
+from formulae.brew.sh (15 s/1 MiB) and runs one read-only `gh api graphql` bump search through the
+user's existing `gh` login (20 s/1 MiB): `pi-coding-agent` in Homebrew/homebrew-core and exactly
+`claude-code@latest` in Homebrew/homebrew-cask, not the separate `claude-code` cask.
+The helper never reads, prints or stores the token; missing `gh`, unauthenticated (exit 4), timeout
+or failure stays explicit in `sources.homebrewPullRequests.status` or
+`sources.claudeHomebrewPullRequests.status` and never affects the model review. Absent installs
+and other taps skip their upstream Homebrew checks (`not-applicable`). Offline skips public and GitHub fetches. Both modes use bounded native `pi --offline --list-models`
 with executable extension/resource discovery disabled and project trust denied. No forced refresh,
 package update, config edit or inference runs. Native listing uses its existing auth scope, but
 neither this helper nor the agent opens, copies or prints credential values. A missing native
@@ -182,13 +185,21 @@ a Homebrew upgrade. Recommend an available Pi distribution update before replaci
 runtime availability is uncertain; this skill never executes that package update, `brew update` or
 any GitHub write.
 
-`piHomebrew` compares installed, local-metadata, public-formula and npm versions. `behind` uses the
-public formula when known, else local `outdated`; `localMetadataStale: true` means the published
-formula is newer than local metadata, so `brew update` must precede an upgrade. `latestBumpPullRequest`
-is the newest homebrew-core PR titled `<formula> <version>`: state (`open`/`draft`/`merged`/`closed`),
+`piHomebrew` and `claudeHomebrew` compare installed, local-metadata, public Homebrew and npm
+versions. `behind` uses the public version when known, else local `outdated`; `localMetadataStale: true`
+means newer metadata is published, so `brew update` must precede an upgrade. `latestBumpPullRequest`
+is the newest matching PR titled `<formula-or-cask> <version>`: state (`open`/`draft`/`merged`/`closed`),
 created/updated/closed/merged timestamps, review decision, CI rollup and `mergeQueue.status` —
 `queued` (with state, position, enqueuedAt), `not-queued`, or `not-applicable` for closed PRs or a
-repository without a merge queue. An open PR does not prove when it will merge or bottles publish.
+repository without a merge queue. An open PR does not prove when it will merge or the release will reach Homebrew.
+
+Keep `claudeHomebrew.cliVersion` (PATH) separate from `installedVersion` (cask). Matching versions
+do not establish which executable an extension selects. Report `claudeClientSupport` on configured
+routes and discovery opportunities against the PATH CLI only, including shared minimums for two
+models. Never use a pending bump, public cask or npm release to satisfy a runtime requirement.
+`sources.claudeHomebrew`, `claudeHomebrewCaskApi` and `claudeRelease` distinguish missing local
+installs and failed metadata from a confirmed upgrade. Claude package findings are housekeeping,
+not a Pi update or a reason to change model pins.
 
 | Evidence | Interpretation |
 |---|---|
@@ -306,9 +317,11 @@ never permission to apply anything. Keep the machine verdict and full source evi
    exact model, the predecessor's class as a suggestion only, and effectiveFrom left for the user.
    A local CLI route states `cli-not-pi`: no spend rule applies.
 5. **Housekeeping:** summarize unrelated spend-reporting gaps and npm/Homebrew differences below
-   the main decision. For Pi distribution, give one short block from `piHomebrew`: installed versus
-   public formula versus npm, whether Homebrew is behind, and the latest bump PR's number, state,
-   timestamps (UTC) and merge-queue status, or the lookup status when it was not `ok`. They must not replace the model-review next step. Broken billing rules still
+   the main decision. Show `piHomebrew` and `claudeHomebrew` side by side: installed, local and
+   public Homebrew versions, npm latest, whether Homebrew is behind, and the latest bump PR's
+   number, state, timestamps (UTC) and merge-queue status, or the lookup status when not `ok`.
+   Include Claude's PATH version and call out any unmet model minimum separately. These details
+   must not replace the model-review next step. Broken billing rules still
    block billing additions, but do not block a read-only model review. Do not open another prompt
    automatically for housekeeping.
 

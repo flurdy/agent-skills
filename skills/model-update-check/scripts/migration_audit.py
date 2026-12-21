@@ -22,7 +22,8 @@ ALIASES = {"claude": {"opus", "sonnet", "haiku", "fable", "best", "opusplan", "d
 CLI_CATALOG = {"codex": "openai", "claude": "anthropic", "gemini": "google"}
 PI_CATALOG = {"openai-codex": "openai", "google-gemini-cli": "google"}
 EXTENSION_CATALOG = {"pi-claude-cli": "anthropic"}
-HOUSEKEEPING_KINDS = {"spend-policy", "spend-uncovered", "pi-npm-ahead-of-homebrew", "pi-homebrew-bump"}
+HOUSEKEEPING_KINDS = {"spend-policy", "spend-uncovered", "pi-npm-ahead-of-homebrew", "pi-homebrew-bump",
+                      "claude-update", "claude-npm-ahead-of-homebrew", "claude-homebrew-bump"}
 
 
 def load_helper(name, path):
@@ -439,6 +440,10 @@ def interaction_plan(sources, leads, recommendations, assessments, candidates, f
                               "locations": pending_locations,
                               "piAvailable": facts.get("piAvailable"), "liveFound": facts.get("liveFound"),
                               "cliAvailability": "unverified" if lead["to"].startswith("local/") else "not-applicable"})
+        if lead["to"].startswith(("local/claude/", "pi-claude-cli/")):
+            opportunities[-1]["claudeClientSupport"] = CLAUDE.client_support(
+                identity_parts(lead["to"])[1],
+                {"client": sources.get("claudeClient", {}), "documentation": sources.get("claudeDocumentation", {})})
     if blocking:
         kind, question = "inspect-config", "A configuration could not be audited. Review the problem before planning upgrades?"
         label, option = "Review configuration issue", "inspect"

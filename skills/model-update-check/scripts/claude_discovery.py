@@ -38,13 +38,13 @@ def documentation(path, status):
     section = re.search(r"^### Model aliases\s*\n(.*?)(?=^### |\Z)", content, re.M | re.S)
     aliases = re.findall(r"^\| \*\*`([a-z][a-z0-9\[\]]*)`\*\* \|", section[1] if section else "", re.M)
     requirements = []
-    for pattern, reverse in (
-        (rf"({MODEL_LABEL}) requires (?:Claude Code )?v({VERSION}) or later", False),
-        (rf"Use v({VERSION}) or later with ({MODEL_LABEL})", True),
+    for pattern in (
+        rf"(?P<labels>{MODEL_LABEL}) requires (?:Claude Code )?v(?P<version>{VERSION}) or later",
+        rf"Use (?:Claude Code )?v(?P<version>{VERSION}) or later with (?P<labels>{MODEL_LABEL}(?: and {MODEL_LABEL})?)",
     ):
         for match in re.finditer(pattern, content):
-            label, version = reversed(match.groups()) if reverse else match.groups()
-            requirements.append({"modelLabel": label, "minimumVersion": version, "quote": match[0]})
+            for label in match["labels"].split(" and "):
+                requirements.append({"modelLabel": label, "minimumVersion": match["version"], "quote": match[0]})
     result.update(aliases=list(dict.fromkeys(aliases)), versionRequirements=requirements)
     if not aliases or not requirements:
         result["status"] = "unrecognized-output"
