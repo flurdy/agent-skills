@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/artifact-hygiene/scripts/artifact_hygiene.
 model-tier: economy
 model: sonnet
 effort: high
-version: "0.7.1"
+version: "0.8.0"
 author: "flurdy"
 ---
 
@@ -35,9 +35,11 @@ The proof of concept scans:
 
 - the full publishable working tree: tracked regular text files plus staged, unstaged, and
   untracked-not-ignored regular text files; and
-- unpublished branch commit messages and per-path patches relative to a locally available
-  default-branch ref, without fetching. If no remote-backed base is available, it scans all commits
-  reachable from `HEAD` rather than treating the current local branch as published.
+- unpublished branch commit messages and per-path patches: commits reachable from `HEAD` but from
+  no locally available `origin` remote-tracking ref, without fetching. A commit on any pushed
+  branch, such as a GitFlow `develop` or a stacked parent, is already published and not rescanned.
+  If no such ref is available, it scans all commits reachable from `HEAD` rather than treating the
+  current local branch as published.
 
 History is scanned through bounded per-record stdin calls, not an unrestricted scanner Git walk.
 Patches use uncolored, separate-parent unified diffs with root-commit patches enabled, regardless
@@ -65,7 +67,7 @@ capitalized technical phrases. A fixed built-in list of common non-name nouns (f
 `Settings`, `Stack`) keeps headings such as `Contact Support` or `Call Stack` from matching; it has no
 clone-local override. Expected `Co-authored-by:` and `Signed-off-by:` trailers are excluded from
 personal-data findings. Bead-reference, personal-data, and AI-attribution detectors scan unpublished history only—commit
-messages and added patch lines—rather than re-reporting content already published on the base branch. Bead references and
+messages and added patch lines—rather than re-reporting content already pushed to `origin`. Bead references and
 personal-data matches in dependency lockfiles are ignored, as are email addresses under reserved example domains.
 An email match needs a letter in its final domain label, so numeric strings such as screen modes
 (`2560x1440@59.951`) and bare IP hosts are not email addresses.
@@ -203,11 +205,20 @@ tip, so an old finding on an unchanged line of an edited file stays advisory whi
 lines still block. Line proof reads only that one base-tip blob (at most 1 MB) and never walks
 history. Hashes use
 raw bytes without Git filters; CRLF conversion, LFS, or other filters can therefore conservatively
-leave a working-tree finding blocking even when its index copy is published. Branch history without line proof remains conservatively blocking even if a commit was pushed to a feature branch: the scan
-range is relative to the default base, not a claim that all those commits are unpushed. Full local
-history fallback is reported as `coverage.base: all-reachable`, not as a coverage error when that
-scan completes. The informational scanner-control row is the explicit exception to new-content
-blocking; repository controls still cannot suppress the scan.
+leave a working-tree finding blocking even when its index copy is published. The informational
+scanner-control row is the explicit exception to new-content blocking; repository controls still
+cannot suppress the scan.
+
+The branch-history range and publication proof use different evidence. The range excludes every
+commit reachable from an `origin` remote-tracking ref, reported as
+`coverage.excludes: refs/remotes/origin/*` when such refs exist. Refs are read as last fetched or
+pushed; symbolic refs such as `origin/HEAD` never count themselves, so one aimed at a local branch
+excludes nothing. `origin` is assumed to be where the branch is published; with another push
+destination, commits on `origin` branches are still skipped. Excluded commits are not scanned, so
+they produce no findings at all, not even advisory ones. Blob and line proof use only the default-branch ref named in `coverage.base`, so
+working-tree content published solely on another branch stays blocking. `coverage.base:
+all-reachable` means no default-branch ref sharing history with `HEAD` was available for proof; without `excludes` as well,
+every commit reachable from `HEAD` was scanned. A completed full scan is not a coverage error.
 
 Repository visibility is not an input: an already-published finding is advisory whatever the
 audience, because pushing the branch cannot expose it further. The advisory is still rendered and
@@ -253,7 +264,8 @@ Exit codes:
 Render coverage before findings:
 
 1. State the overall `status` and `verdict` exactly.
-2. List each source and its `complete`, `partial`, or `failed` status plus safe error codes. If
+2. List each source and its `complete`, `partial`, or `failed` status plus safe error codes, and
+   the branch-history `base` and `excludes`. If
    `summary.truncated` is true, state explicitly that finding counts are incomplete.
 3. Group findings by grade, severity, and category, using only the normalized location, evidence
    token, and remediation supplied by the helper. Show `location.publication`. An advisory does not mean the content was verified harmless.

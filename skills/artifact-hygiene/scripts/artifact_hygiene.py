@@ -43,6 +43,7 @@ OBJECT_ID = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 RULE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 SECRET_ALLOW_ID = re.compile(r"^ah1:[0-9a-f]{32}$")
 SAFE_REF = re.compile(r"^refs/[A-Za-z0-9._/-]+$")
+ORIGIN_REFS = "refs/remotes/origin/"
 SAFE_REMOTE_PART = re.compile(r"^[A-Za-z0-9._-]+$")
 SUPPRESSION_FILES = {".gitleaks.toml", ".gitleaksignore"}
 DEPENDENCY_LOCKFILES = {
@@ -297,6 +298,7 @@ class Coverage:
     records: int = 0
     bytes: int = 0
     base: str | None = None
+    excludes: str | None = None
     limits: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -321,6 +323,8 @@ class Coverage:
         }
         if self.base is not None:
             result["base"] = self.base
+        if self.excludes is not None:
+            result["excludes"] = self.excludes
         return result
 
 
@@ -750,6 +754,7 @@ def git(
     repository: Path,
     *arguments: str,
     allowed_returncodes: Iterable[int] = (0,),
+    input_bytes: bytes | None = None,
 ) -> CommandResult:
     executable = resolve_executable("git", repository)
     if executable is None:
@@ -768,6 +773,7 @@ def git(
                 *arguments,
             ],
             cwd=repository,
+            input_bytes=input_bytes,
             allowed_returncodes=allowed_returncodes,
         )
     except AuditError as error:
@@ -1423,7 +1429,7 @@ def large_blob_policy(
         if len(value) == length and OBJECT_ID.fullmatch(value)
     )
     base = None
-    if history.base and history.base.startswith("refs/remotes/origin/"):
+    if history.base and history.base.startswith(ORIGIN_REFS):
         base = decode_text(git(runner, repository, "rev-parse", "--verify", f"{history.base}^{{commit}}").stdout)
         if not OBJECT_ID.fullmatch(base):
             raise AuditError("publication-proof-failed")
@@ -1775,9 +1781,31 @@ def detect_non_secret(
     return results
 
 
+def published_tips(runner: BoundedRunner, repository: Path) -> list[str]:
+    """Commits named by origin remote-tracking refs. Symbolic refs are skipped: a
+    remote-tracking target is listed in its own right, and a local one proves nothing."""
+    output = git(
+        runner,
+        repository,
+        "for-each-ref",
+        "--format=%(objecttype) %(objectname) %(symref)",
+        ORIGIN_REFS,
+    ).stdout
+    tips: list[str] = []
+    for line in filter(None, decode_text(output).split("\n")):
+        kind, _, rest = line.partition(" ")
+        object_id, _, symbolic_target = rest.partition(" ")
+        if not OBJECT_ID.fullmatch(object_id):
+            raise AuditError("git-invalid-output")
+        if kind == "commit" and not symbolic_target:
+            tips.append(object_id)
+    return list(dict.fromkeys(tips))
+
+
 def resolve_history_range(
     runner: BoundedRunner, repository: Path, coverage: Coverage
-) -> str | None:
+) -> list[str] | None:
+    """Revisions selecting commits not yet pushed to origin, or None without a HEAD."""
     head_result = git(
         runner,
         repository,
@@ -1797,16 +1825,16 @@ def resolve_history_range(
         repository,
         "symbolic-ref",
         "--quiet",
-        "refs/remotes/origin/HEAD",
+        ORIGIN_REFS + "HEAD",
         allowed_returncodes=(0, 1),
     )
     symbolic_ref = safe_ref(decode_text(symbolic.stdout))
-    if symbolic_ref and symbolic_ref.startswith("refs/remotes/origin/"):
+    if symbolic_ref and symbolic_ref.startswith(ORIGIN_REFS):
         candidates.append(symbolic_ref)
     candidates.extend(
         [
-            "refs/remotes/origin/main",
-            "refs/remotes/origin/master",
+            ORIGIN_REFS + "main",
+            ORIGIN_REFS + "master",
         ]
     )
 
@@ -1816,7 +1844,7 @@ def resolve_history_range(
             runner, repository, "rev-parse", "--symbolic-full-name", candidate,
             allowed_returncodes=(0, 1, 128),
         ).stdout)
-        if not resolved_ref.startswith("refs/remotes/origin/"):
+        if not resolved_ref.startswith(ORIGIN_REFS):
             continue
         verified = git(
             runner,
@@ -1833,34 +1861,40 @@ def resolve_history_range(
         base_ref = candidate
         break
 
-    if base_ref is None:
-        coverage.base = "all-reachable"
-        return "HEAD --no-ext-diff --no-textconv"
+    proof_base = "all-reachable"
+    if base_ref is not None:
+        merge_base = git(
+            runner,
+            repository,
+            "merge-base",
+            base_ref,
+            "HEAD",
+            allowed_returncodes=(0, 1),
+        )
+        if OBJECT_ID.fullmatch(decode_text(merge_base.stdout)):
+            proof_base = base_ref
 
-    merge_base = git(
-        runner,
-        repository,
-        "merge-base",
-        base_ref,
-        "HEAD",
-        allowed_returncodes=(0, 1),
-    )
-    merge = decode_text(merge_base.stdout)
-    if not OBJECT_ID.fullmatch(merge):
-        coverage.base = "all-reachable"
-        return "HEAD --no-ext-diff --no-textconv"
-    coverage.base = base_ref
-    return f"{merge}..HEAD --no-ext-diff --no-textconv"
+    tips = published_tips(runner, repository)
+    coverage.base = proof_base
+    if tips:
+        coverage.excludes = ORIGIN_REFS + "*"
+    return [head, *(f"^{tip}" for tip in tips)]
 
 
 def history_commits(
     runner: BoundedRunner,
     repository: Path,
-    log_options: str,
+    revisions: list[str],
     coverage: Coverage,
 ) -> list[str]:
-    revision = log_options.split(" ", 1)[0]
-    result = git(runner, repository, "rev-list", "--reverse", revision)
+    result = git(
+        runner,
+        repository,
+        "rev-list",
+        "--reverse",
+        "--stdin",
+        input_bytes="".join(f"{revision}\n" for revision in revisions).encode("ascii"),
+    )
     commits = [line for line in decode_text(result.stdout).splitlines() if line]
     if any(not OBJECT_ID.fullmatch(commit) for commit in commits):
         raise AuditError("git-invalid-output")
@@ -2195,8 +2229,8 @@ def scan(
     detectors = active_detectors(build_bead_detectors(prefixes))
     custom_detectors = custom_detector_coverage(deadline, detectors)
     try:
-        log_options = resolve_history_range(runner, repository, history)
-        commits = history_commits(runner, repository, log_options, history) if log_options else []
+        revisions = resolve_history_range(runner, repository, history)
+        commits = history_commits(runner, repository, revisions, history) if revisions else []
     except AuditError as error:
         history.partial(deadline_error(error, "history-read-failed"))
         commits = []

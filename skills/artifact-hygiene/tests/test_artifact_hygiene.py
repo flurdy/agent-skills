@@ -2796,6 +2796,131 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         history = next(item for item in payload["coverage"] if item["source"] == "branch-history")
         self.assertEqual(history["base"], "all-reachable")
         self.assertEqual(history["errors"], [])
+        self.assertNotIn("excludes", history)
+
+    def commit_attributed(self, path: str) -> None:
+        """Add a clean file in a commit whose message alone carries a blocking finding."""
+        self.repository.write(path, "clean\n")
+        self.repository.run("add", path)
+        self.repository.run("commit", "-m", path, "-m", "Generated with " + "Claude Code")
+
+    def audit_history(self) -> tuple[dict, dict]:
+        completed = self.run_audit()
+        payload = json.loads(completed.stdout)
+        self.assertEqual(completed.returncode, 0, payload)
+        history = next(item for item in payload["coverage"] if item["source"] == "branch-history")
+        return payload, history
+
+    def test_history_excludes_commits_on_pushed_gitflow_develop(self) -> None:
+        self.repository.write("base.txt", "clean\n")
+        self.repository.commit_all("base")
+        self.repository.mark_base()
+        self.repository.run("switch", "-c", "develop")
+        self.commit_attributed("develop.txt")
+        self.repository.run("switch", "-c", "feature")
+        self.repository.write("feature.txt", "clean\n")
+        self.repository.commit_all("feature")
+
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(history["records"], 2)
+
+        self.repository.run("update-ref", "refs/remotes/origin/develop", "develop")
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "clean")
+        self.assertEqual(history["records"], 1)
+        self.assertEqual(history["base"], "refs/remotes/origin/main")
+        self.assertEqual(history["excludes"], "refs/remotes/origin/*")
+
+    def test_history_scans_only_new_commits_stacked_on_pushed_parent(self) -> None:
+        self.repository.write("base.txt", "clean\n")
+        self.repository.commit_all("base")
+        self.repository.mark_base()
+        self.repository.run("switch", "-c", "parent")
+        self.commit_attributed("parent.txt")
+        self.repository.run("update-ref", "refs/remotes/origin/parent", "parent")
+        self.repository.run("switch", "-c", "child")
+        self.commit_attributed("child.txt")
+
+        payload, history = self.audit_history()
+        self.assertEqual(history["records"], 1)
+        self.assertEqual(payload["verdict"], "block")
+        attributed = [item for item in payload["findings"] if item["category"] == "ai-attribution"]
+        self.assertEqual(len(attributed), 1, attributed)
+        self.assertEqual(
+            attributed[0]["location"]["commit"], self.repository.run("rev-parse", "HEAD").strip()
+        )
+
+    def test_history_master_fallback_scans_only_unpushed_commits(self) -> None:
+        self.repository.write("base.txt", "clean\n")
+        self.repository.commit_all("base")
+        self.repository.run("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.repository.run("switch", "-c", "feature")
+        self.commit_attributed("feature.txt")
+
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(history["records"], 1)
+        self.assertEqual(history["base"], "refs/remotes/origin/master")
+        self.assertEqual(history["excludes"], "refs/remotes/origin/*")
+
+    def test_history_excludes_pushed_branch_without_default_base(self) -> None:
+        self.commit_attributed("develop.txt")
+        self.repository.run("update-ref", "refs/remotes/origin/develop", "HEAD")
+        self.repository.write("feature.txt", "clean\n")
+        self.repository.commit_all("feature")
+
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "clean")
+        self.assertEqual(history["records"], 1)
+        self.assertEqual(history["base"], "all-reachable")
+        self.assertEqual(history["excludes"], "refs/remotes/origin/*")
+
+    def test_history_ignores_origin_symbolic_ref_to_local_branch(self) -> None:
+        self.commit_attributed("first.txt")
+        self.repository.write("second.txt", "clean\n")
+        self.repository.commit_all("second")
+        self.repository.run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main")
+
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(history["records"], 2)
+        self.assertEqual(history["base"], "all-reachable")
+        self.assertNotIn("excludes", history)
+
+    def test_history_ignores_origin_ref_naming_a_tag_object(self) -> None:
+        self.commit_attributed("first.txt")
+        self.repository.run("tag", "-a", "release", "-m", "release")
+        tag = self.repository.run("rev-parse", "refs/tags/release").strip()
+        self.repository.run("update-ref", "refs/remotes/origin/release", tag)
+
+        payload, history = self.audit_history()
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(history["records"], 1)
+        self.assertNotIn("excludes", history)
+
+    def test_history_unreadable_origin_refs_are_partial_not_clean(self) -> None:
+        helper = load_helper_module()
+        self.repository.write("file.txt", "clean\n")
+        self.repository.commit_all("root")
+        self.repository.mark_base()
+        real_git = helper.git
+
+        def fail_ref_listing(*args, **kwargs):
+            if "for-each-ref" in args and helper.ORIGIN_REFS in args:
+                raise helper.AuditError("command-failed")
+            return real_git(*args, **kwargs)
+
+        with mock.patch.object(helper, "git", fail_ref_listing):
+            payload, code = helper.scan(
+                self.repository.root, None, str(self.fake_gitleaks), time.monotonic() + 20
+            )
+        self.assertEqual(code, 2, payload)
+        self.assertEqual(payload["verdict"], "block")
+        history = next(item for item in payload["coverage"] if item["source"] == "branch-history")
+        self.assertEqual(history["errors"], ["history-read-failed"])
+        self.assertNotIn("base", history)
+        self.assertNotIn("excludes", history)
 
     def test_grading_matrix_preserves_publication_floor(self) -> None:
         helper = load_helper_module()
