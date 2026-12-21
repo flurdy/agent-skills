@@ -20,17 +20,17 @@ class PeerSessionContractTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertTrue(phrase in self.flat, f"missing: {phrase}")
 
-    def test_metadata_grants_only_messaging_and_orca(self):
+    def test_metadata_grants_only_messaging_and_host_skills(self):
         self.assertIn("name: peer-session", self.front)
         self.assertIn("model-tier: standard", self.front)
         self.assertIn("effort: high", self.front)
         grants = re.search(r'^allowed-tools: "(.*)"$', self.front, re.M).group(1)
         self.assertEqual(
             grants.split(","),
-            ["Read", "AskUserQuestion", "ToolSearch", "ListAgents", "SendMessage", "Skill(orca-cli)"],
+            ["Read", "AskUserQuestion", "ToolSearch", "ListAgents", "SendMessage", "Skill(orca-cli)", "Skill(herdr-core)"],
         )
         description = re.search(r"^description: (.*)$", self.front, re.M).group(1)
-        for term in ("native Claude Code", "Orca", "transport switching"):
+        for term in ("native Claude Code", "Orca", "Herdr", "transport switching"):
             self.assertIn(term, description)
 
     def test_one_transport_chosen_up_front_without_automatic_switching(self):
@@ -51,6 +51,8 @@ class PeerSessionContractTests(unittest.TestCase):
             body = self.text.split(section, 1)[1].split("\n## ", 1)[0]
             with self.subTest(section=section):
                 self.assertLess(body.index("### Native"), body.index("### Orca"))
+                self.assertIn("### Herdr", body)
+                self.assertLess(body.index("### Orca"), body.index("### Herdr"))
 
     def test_native_binding_excludes_self_and_never_guesses(self):
         self.assert_phrases(
@@ -128,11 +130,59 @@ class PeerSessionContractTests(unittest.TestCase):
             "Never send to an implicit active/current terminal",
         )
 
+    def herdr_section(self, number, *phrases):
+        section = self.text.split(f"## {number}.", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("### Herdr", section)
+        body = " ".join(section.split("### Herdr", 1)[1].split("\n### ", 1)[0].split())
+        for phrase in phrases:
+            with self.subTest(section=number, phrase=phrase):
+                self.assertIn(phrase, body)
+
+    def test_herdr_requires_explicit_choice_and_version_matched_capabilities(self):
+        self.assert_phrases(
+            "ask herdr:<terminal-id>", "tell herdr:<terminal-id>", "**herdr-core**",
+            "`hc --skill`", "`hc schema`", "`hc send --help`", "not `herdr`",
+            "no global preference", "ask before discovery", "never install",
+        )
+
+    def test_herdr_refuses_ambiguous_recovered_busy_or_draft_targets(self):
+        self.herdr_section(
+            1, "same machine", "`core.id`", "`created_ms`", "`foreground.pid`",
+            "`foreground.name`", "`foreground.cwd`", "`status.app`", "`turn`", "`/session`",
+            "exclude self", "session ID", "`state=live`", "`status.state=idle`",
+            "`done`", "`working`", "`blocked`", "`error`", "at most 20 lines",
+            "blank editor", "draft", "stop", "never clear",
+        )
+
+    def test_herdr_approval_and_private_reply_route(self):
+        self.herdr_section(
+            2, "`ask`", "`tell`", "private artifact", "session ID", "stable sender",
+            "`HC_TERMINAL_ID`", "hands off", "not atomic", "return-send hints",
+        )
+        self.assert_phrases(
+            "### Private artifact rules (Orca and Herdr)", "Herdr: the bound tuple",
+            "unknown billing needs explicit current-request consent", "approval **before every send**",
+        )
+
+    def test_herdr_checks_before_one_conditional_send_and_limits_evidence(self):
+        self.herdr_section(
+            3, "immediately before", "repeat section 1", "invalidates approval", "exactly once",
+            "`hc send --if idle --json", "Never use `--force`", "`--timeout`", "outer deadline",
+            "`turn` matching preflight", "`started: true`", "Input submitted, not an answer or completion",
+            "**outcome unknown**", "never retry",
+        )
+        self.herdr_section(
+            4, "For `tell`, stop at the receipt", "For `ask` after confirmed submission, allow one",
+            "120 seconds", "`hc wait", "`not_started`", "request ID", "`ended: true`", "one turn advance",
+            "session ID", "unverified", "no polling", "Only the correlated artifact",
+        )
+
     def test_catalog_docs_and_test_gate(self):
         catalog = (ROOT / "skills/README.md").read_text()
         rows = re.findall(r"^\| peer-session \|(.*)\|$", catalog, re.M)
         self.assertEqual(len(rows), 1)
-        self.assertIn("native", rows[0])
+        for route in ("native", "Herdr", "Orca"):
+            self.assertIn(route, rows[0])
         makefile = (ROOT / "Makefile").read_text()
         targets = makefile.split("TEST_TARGETS :=", 1)[1].split("test:", 1)[0]
         self.assertIn("test-peer-session", targets)
