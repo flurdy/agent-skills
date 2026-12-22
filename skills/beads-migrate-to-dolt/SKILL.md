@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/script
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.2.0"
+version: "2.3.0"
 author: "flurdy"
 ---
 
@@ -140,10 +140,31 @@ JSONL is interchange, not a backup of Dolt tables/history/working sets. If a par
 queries, preserve the exact errors and use a version-compatible read-only baseline from a copy.
 Do not continue without an adequate baseline or reset the working set to make queries succeed.
 
+A newer bd may refuse every read, `list` and `export` included, until the schema is migrated, and
+embedded mode may not support `bd sql`. Then take the baseline with read-only `dolt sql` queries
+run from inside a working copy's database directory: some `dolt` subcommands, such as `dump`,
+reject the global `--data-dir` option. Record each base table's rows over its own columns, sorted,
+as digests plus counts, so the post-migration comparison can ignore columns and tables the upgrade adds.
+
 For classic sources, compare SQLite, main-worktree JSONL and legacy-worktree JSONL by IDs, fields,
 relationships and timestamps. Counts alone cannot prove equal content or establish source authority.
 Read SQLite with a read-only connection on a consistent copy. WAL/SHM must be preserved; do not infer
 that a missing WAL or the largest/newest-looking JSONL makes that source complete.
+
+### Prove remote ancestry before a remote-backed upgrade
+
+The cached remote-tracking ref can be stale. Before migrating a remote-backed Dolt store, fetch the
+remote data branch into the working copy (a separately approved remote read that leaves the live
+store and backup untouched) and prove the remote head is an ancestor of local `main`. A one-way
+schema upgrade on a diverged clone leaves two histories on different schemas that cannot merge.
+
+If they diverged, stop migration and reconcile at the old schema first. Diff each side against the
+merge base and inspect remote-only commits: automatic Beads conflict-resolution merges have been
+observed to drop rows (labels, comments, dependencies) and regress child counters. Define the
+expected union per table, rehearse the merge on a disposable copy with no configured remotes,
+resolve conflicts row by row (never take a whole side blindly), and require every table to match
+the expected rows before repeating the same steps on the live store with per-command approval.
+Back up the reconciled state before migrating so a rollback cannot undo the recovery.
 
 ## 4. Apply exactly one core path
 
@@ -155,19 +176,25 @@ independently apply schema migrations. Set no override until this coordination d
 If the installed version lacks representative migration evidence, disclose that untested end-to-end
 status in the designated-migrator approval; a passing help audit does not certify safe publication.
 
+Use the operation installed help names as schema consent. On bd 1.4.x that is `migrate schema`;
+bare `migrate` there only updates version metadata. Older releases may differ: read help first.
 For local-only Dolt, after the approved local plan and verified backup:
 
 ```bash
-bd -C "$ROOT" --sandbox migrate
+bd -C "$ROOT" --sandbox migrate schema
 ```
 
-For the designated remote-backed clone only, show and confirm the exact scoped override:
+For the designated remote-backed clone only, after proven ancestry, show and confirm the exact
+scoped override (help-equivalent to `--force`; the environment form keeps consent visible):
 
 ```bash
-env BD_ALLOW_REMOTE_MIGRATE=1 bd -C "$ROOT" --sandbox migrate
+env BD_ALLOW_REMOTE_MIGRATE=1 bd -C "$ROOT" --sandbox migrate schema
 ```
 
-Never use `migrate schema` to bypass the remote gate. Never reset/discard a dirty or partially
+Never use `migrate schema` to bypass the remote gate on any clone other than the designated
+migrator. The recorded bd version marker can stay stale after a successful schema migration (bd
+#7283); a later bare `bd migrate` records it in embedded mode as a separate approved local step,
+not evidence of a failed migration. Never reset/discard a dirty or partially
 migrated working set. If a dirty-table guard blocks progress, preserve its error and snapshot.
 A checkpoint requires inspection of the actual changed tables and separate approval; never blanket
 stage tables, commit unexpected issue data, or run a raw-Dolt retry loop. An unproven checkpoint or
@@ -225,6 +252,9 @@ Repeat protected schema inspection and the same structured baseline/export queri
 post-migration files. Require no pending schema migrations, expected storage identity/mode, and a
 clean intended Dolt working set; server-running status alone is not schema/data verification.
 
+Compare every pre-existing base table over its original columns, filtering migration bookkeeping
+tables (`schema_migrations`, `ignored_schema_migrations`) to their pre-upgrade versions; list new
+tables, columns and bookkeeping rows separately as expected changes, not silent differences.
 Compare issue IDs, statuses, dependencies, comments and labels by identity, not only totals. Schema
 migrations may regenerate comment and event IDs; for those tables only, compare the full row multiset
 excluding only the regenerated ID column, and require equal row counts. Any other ID change is a
@@ -263,6 +293,8 @@ env BD_NO_PUSH=false bd -C "$ROOT" dolt push
 
 Verify the remote-tracking identity matches the intended local Dolt branch/commit; do not assume
 Git `main` is the Dolt data branch. A successful command alone is insufficient publication evidence.
+A server-mode store whose running Dolt server was started by the older bd needs a restart before
+normal use; that restart is a separate approved lifecycle action, never part of the push.
 
 Adopters first protect local unpushed data and history using step 2. Preview the actual plan:
 

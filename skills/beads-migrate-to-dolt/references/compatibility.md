@@ -7,6 +7,7 @@ not a version comparison, to decide whether a path is available. These are bound
 |---|---|---|
 | bd 1.2.2 (Homebrew) | Historical version/help audit underlying the original examples | No live migration certification |
 | bd 1.3.1 (Homebrew), 2026-10-23 | Installed CLI passed `make test-beads-migrate-cli`; `migrate legacy-sqlite --help` was also inspected | Help only; no database opened or representative migration exercised by these checks |
+| bd 1.4.1 (Homebrew), 2026-12-21 | Help audit plus one observed embedded, remote-backed v66 → v74 migration with per-table verification and publication | One small store; an observation, not a certification of other modes or data |
 
 This is **command-surface evidence**, not a live migration certification, a compatibility range
 promise, or proof that a preview cannot initialize storage. Actual mode, paths and side effects
@@ -94,6 +95,18 @@ behavior and destination identity before using them; a CLI upgrade never designa
   event IDs without changing their content, added `events` to `dolt_ignore`, and made server-mode
   inspection require a running server. Until the migrated schema was pushed, every `bd dolt pull`
   failed with `local changes would be stomped by merge: events`, even with no remote changes to merge.
+- **1.3.x → bd 1.4.1 (v66 → v74, observed 2026-12):** installing 1.4.1 migrated nothing, but bd
+  refused reads (`list`, `export`) on unmigrated stores; `migrate --inspect --json --readonly` still
+  reported. Embedded mode rejected `bd sql`, and `dolt dump` rejected the global `--data-dir`, so the
+  baseline came from read-only `dolt sql` inside a working copy. `migrate schema` was the consent
+  operation (`env BD_ALLOW_REMOTE_MIGRATE=1` on the designated clone) and printed `Schema already at
+  v74` on the migrating run. It added five tables and three columns on `issues`/`wisps`; every
+  original column and row, comment and event IDs included, was unchanged. The version marker stayed
+  stale (bd #7283). Upstream's upgrade notes say every clone should pull, commit and push with its
+  old bd before any clone installs the new one; skipping that left one store's clones diverged, with
+  a remote auto-resolve merge commit that had dropped labels, comments and a dependency, which had to
+  be reconciled at v66 before migrating. Error text from older-bd server warnings can truncate the
+  real refusal in summarised output; read the inspection JSON instead.
 - **Classic SQLite/JSONL:** old exporters varied in fields and tombstone handling. If no matching
   exporter can preserve the actual data on a copy, stop for reviewed conversion rather than use a
   short field allowlist, guessed timestamp normalization or arbitrary int/string casts.
