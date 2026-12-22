@@ -5,7 +5,7 @@ allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/script
 model-tier: standard
 model: sonnet
 effort: high
-version: "2.3.0"
+version: "2.4.0"
 author: "flurdy"
 ---
 
@@ -51,7 +51,7 @@ and legacy worktree JSONL. A `.beads` copy alone cannot protect an external data
 `issues.jsonl` alone does not establish which backend is authoritative. No installation means stop,
 not automatic `bd init`. Partial/unknown evidence is not permission to rebuild a store.
 
-Every database command uses `bd -C "$ROOT"`; use the repository's Git wrapper where required.
+Every database command uses `bd -C "$ROOT"` when invoking bd; use the repository's Git wrapper where required.
 Set `ROOT` and all other path variables to the proven absolute locations before using examples.
 Use `--sandbox` on applicable local bd operations to disable configured auto-push, not to bypass
 schema or permission guards. No mutating command is preapproved by this skill's tool declaration.
@@ -64,8 +64,10 @@ Modern bd may auto-migrate on store open. Protect data before counts or schema i
 run list, export, SQL, doctor, bootstrap, or migration probes against an unprotected old store.
 
 Coordinate **all writers** first, including other agents, clients, legacy SQLite daemons, and
-embedded engine processes. Choose a version/mode-appropriate graceful quiesce operation. For a
-proven project-managed server, the documented stop command is:
+embedded engine processes. Choose a version/mode-appropriate graceful quiesce operation.
+**Check stop semantics before approval.** bd 1.4.1's managed stop can auto-commit pending changes
+across the server before shutdown. Do not authorize an unreviewed checkpoint. For a proven
+project-managed server, only when safe for this installation, the documented stop command is:
 
 ```bash
 bd -C "$ROOT" --sandbox dolt stop
@@ -77,8 +79,39 @@ service-owner-approved consistent backup plan; never stop unrelated databases. I
 command itself might open/migrate the store, or a consistent snapshot cannot be proven, stop for
 operator recovery. Never bypass a guard to obtain a backup.
 
-Choose a private local `BACKUP_PARENT` outside the repository, active database roots and synced
-folders. For a confirmed self-contained `.beads` store, an exclusive backup example is:
+### Prefer the installed preparation helper
+
+For a self-contained offline Dolt store, use [prepare.py](scripts/prepare.py) rather than generating
+shell scripts. Requires Python 3.10+, `lsof` with `+D` and `-Q`, and `dolt dump -fn` (check local help).
+Preview is file-only. Confirm the physical source, destination safety, writer pause and shutdown
+separately. No helper proves those prerequisites, confers permissions or opens the live database
+for backup. Run the second invocation only through the applicable approval path:
+
+```text
+python3 -I -B ~/.agents/skills/beads-migrate-to-dolt/scripts/prepare.py ROOT
+python3 -I -B ~/.agents/skills/beads-migrate-to-dolt/scripts/prepare.py --apply --writers-paused ROOT
+```
+
+In Pi use **one `run_admin` argv** for the second invocation, with the trusted absolute script
+path (expand `~`), `cwd` the clean helper checkout, and `writes` exactly the two preview paths
+`~/.local/state/beads-migration-backups` and `~/.local/state/beads-migration-work`, expanded.
+Verify these are local, unsynced, non-Git directories. Check the installed script is reviewed,
+unchanged and committed. The flags do not replace the native confirmation. When the user explicitly
+selects several independent stores and every root has passed steps 1–2, the same preview and one
+approval can cover **local preparation only** with those exact absolute roots as separate arguments.
+No wildcard, automatic discovery, migration or remote operation in that batch. One store per core run.
+
+`beads-prepare/v1` reports `preview`, `prepared` or `blocked`. Require exit 0 and a `prepared`
+entry per root. Record `backup`, `sha256`, `work` and `exportSha256`. The helper verifies a private
+full `.beads` copy, then runs `dolt dump` inside the separately verified `work/pre-copy/<database>`.
+Keep `work/baseline.sql` private. It stops at the first failure, retaining partial outputs. Report
+failed and unattempted stores; never automatically retry a refused, expired or failed operation.
+
+For classic data or unsupported layouts (including links, legacy branches/worktrees, shared or
+external engines, ambiguous YAML, stale server records and special files), stop for a reviewed
+preservation plan. Do not remove evidence or change settings to pass a check. The following is a
+copy primitive for such plans, **not** a fallback after refusal. Choose a private local
+`BACKUP_PARENT` outside the repository, active database roots and synced folders:
 
 ```bash
 set -euo pipefail
@@ -127,10 +160,24 @@ without live remote bindings, under a separately reviewed recovery plan. Unknown
 ### Record a comparable baseline
 
 Before applying changes, record complete issue IDs/counts by status, dependencies, comments, labels,
-and relevant non-issue data/history. On a version supporting these flags:
+and relevant non-issue data/history. For a prepared Dolt store, run the bounded, SELECT-only
+[compare.py](scripts/compare.py) with its exact `work` directory (Python 3.10+, `dolt sql -r json`):
+
+```text
+python3 -I -B ~/.agents/skills/beads-migrate-to-dolt/scripts/compare.py WORK
+```
+
+Require exit 0, `beads-compare/v1` status `baseline`, clean expected branch/head, schema ledger and
+counts. Record the `baseline` digest **before** migration; never recompute it to accept drift.
+The detached copy can be used for a separately approved fetch; wait for fetch completion before
+reading its tracking ref. For a dedicated server, separately approve any required restart after
+backup, verify server identity and binding, and use the step 5 comparison with the original schema
+to verify the restart before upgrading. Never auto-start a server for inspection.
+
+Where required, also use the protected bd reads on a version supporting these flags:
 
 ```bash
-bd -C "$ROOT" --readonly --sandbox list --all --limit 0 --include-infra --include-templates --include-gates --json > "$WORK/pre-list.json"
+bd -C "$ROOT" --readonly --sandbox list --all --limit 0 --include-infra --include-templates --include-gates --include-comments --json > "$WORK/pre-list.json"
 bd -C "$ROOT" --readonly --sandbox export --all -o "$WORK/pre.jsonl"
 ```
 
@@ -155,7 +202,7 @@ that a missing WAL or the largest/newest-looking JSONL makes that source complet
 
 The cached remote-tracking ref can be stale. Before migrating a remote-backed Dolt store, fetch the
 remote data branch into the working copy (a separately approved remote read that leaves the live
-store and backup untouched) and prove the remote head is an ancestor of local `main`. A one-way
+store and backup untouched) and prove the remote head is an ancestor of the intended local Dolt branch. A one-way
 schema upgrade on a diverged clone leaves two histories on different schemas that cannot merge.
 
 If they diverged, stop migration and reconcile at the old schema first. Diff each side against the
@@ -248,6 +295,27 @@ newer data. Schema/type errors stop for supported conversion, not guess-and-retr
 
 ## 5. Verify data before publication
 
+For a prepared store, use the previously recorded digest and explicit, verified live root. For
+example, for an approved v74 upgrade with bd 1.4.1:
+
+```text
+python3 -I -B ~/.agents/skills/beads-migrate-to-dolt/scripts/compare.py WORK --live ROOT --baseline DIGEST --target-schema 74 --bd-version 1.4.1
+```
+
+This is verification, **not `run_admin`**, not an upgrade, and not a grant to access another root.
+It uses SELECTs only. Dolt can maintain local engine indexes/locks even on reads: only use on the
+protected store, with writers paused, never on the backup. Dedicated server mode requires the
+already running local server. Embedded mode opens the local engine directly. Never run comparisons
+concurrently with a write, startup, fetch or push against the same database.
+
+Require exit 0 and `match`. Same-schema comparisons require identical heads. The reviewed schema
+transitions are v53/v66 → v74. `--bd-version` permits only existing local `bd_version` and
+`bd_version_max` markers moving to the specified installed version; omit it for strict equality.
+Review `changedMarkers`, `regeneratedIds`, added tables/columns, ledger ranges, counts and history.
+A `blocked` or `mismatch` report is not success. Extra events (including bd #7039 recovery) are
+not automatically excused: require a separate full multiset comparison with the last versioned
+history and account for every row. The helper never authorizes publication.
+
 Repeat protected schema inspection and the same structured baseline/export queries into distinct
 post-migration files. Require no pending schema migrations, expected storage identity/mode, and a
 clean intended Dolt working set; server-running status alone is not schema/data verification.
@@ -271,7 +339,7 @@ re-import into a suspect store automatically. Keep all sources, backups and fail
 
 For remote-backed migration, data verification is not publication. Record configured destination,
 branch, `no-push` guard and local/remote commit identities without printing credentials. Require a
-fresh destination check and explicit approval immediately before each push, pull, native backup sync,
+fresh destination check and explicit approval immediately before each fetch, push, pull, native backup sync,
 or bootstrap that can publish data or replace local state. Migration approval is not remote approval.
 
 A designated migrator publishes before any pull. A pull against a remote that still holds the old
@@ -291,10 +359,14 @@ never persistently disable the guard:
 env BD_NO_PUSH=false bd -C "$ROOT" dolt push
 ```
 
+Wait for the push to return **before** verification. Never race the tracking read against a push
+or a fetch. If the result is ambiguous, re-read completed evidence first, not another push.
 Verify the remote-tracking identity matches the intended local Dolt branch/commit; do not assume
 Git `main` is the Dolt data branch. A successful command alone is insufficient publication evidence.
-A server-mode store whose running Dolt server was started by the older bd needs a restart before
-normal use; that restart is a separate approved lifecycle action, never part of the push.
+A managed server started by older bd may need a separately approved restart for `secure_file_priv`.
+Verify the actual setting; do not restart twice if already confirmed after backup. For an approved
+native restore test use a fresh private working directory (`dolt -C DIRECTORY backup restore URL NAME`
+on Dolt 2.8.6); the destination is a database name, not an absolute path. Never force a restore.
 
 Adopters first protect local unpushed data and history using step 2. Preview the actual plan:
 

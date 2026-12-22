@@ -52,7 +52,7 @@ dropping a safety flag.
 | `bd --version` | Identifies the binary used for all following evidence. |
 | `bd --help` | Check global `-C`/`--directory`, `--readonly`, `--sandbox` and `--json`; confirm the intended safety semantics separately. |
 | `bd migrate --help` | `--inspect`, `--json`, `--dry-run`; preserve diagnostic errors, not assumed success. |
-| `bd migrate schema --help` | Schema migrations also run automatically on store open; backup precedes store-opening probes. |
+| `bd migrate schema --help` | Check explicit consent and remote gates. Some older releases auto-migrate on open; backup still precedes store-opening probes. |
 | `bd init --help` | `--non-interactive`, `--reinit-local`, `--skip-hooks`, `--skip-agents`, `--from-jsonl`, and server options exist. Suppression flags reduce integration work, not all side effects. |
 | `bd help init-safety` | `--force` is a deprecated local-reinit alias. `--reinit-local` does not authorize remote divergence. `--discard-remote` plus a noninteractive destroy token permits history replacement on the next push; not part of routine migration. |
 | `bd migrate legacy-sqlite --help` | Optional exporter advertised by 1.3.1: `--source-db` reads an authenticated legacy SQLite source, `--output` selects JSONL output. Help-only evidence; source eligibility and field fidelity still need proof on a working copy. Absence is not a blocker when another lossless exporter is available. |
@@ -107,6 +107,14 @@ behavior and destination identity before using them; a CLI upgrade never designa
   a remote auto-resolve merge commit that had dropped labels, comments and a dependency, which had to
   be reconciled at v66 before migrating. Error text from older-bd server warnings can truncate the
   real refusal in summarised output; read the inspection JSON instead.
+- **Server-mode bd 1.4.1 / Dolt 2.8.6:** a restart can change the port and add a private
+  `secure_file_priv` directory. Verify PID, sole local owner, paths, database, and live binding;
+  a PID file alone may be stale. The managed stop can flush pending work by committing it, so
+  review the version-specific shutdown path before use. Server-mode SQL JSON can return numeric
+  values as strings. Compare data using the same binary projection on both sides, not ad hoc
+  string-to-number conversions. Observed `local_metadata` changes were exactly `bd_version` and
+  `bd_version_max` advancing to the installed version. A v53 upgrade can regenerate event IDs;
+  a v66 upgrade can restore missing local events (#7039). Do not ignore unexplained event deltas.
 - **Classic SQLite/JSONL:** old exporters varied in fields and tombstone handling. If no matching
   exporter can preserve the actual data on a copy, stop for reviewed conversion rather than use a
   short field allowlist, guessed timestamp normalization or arbitrary int/string casts.
@@ -121,8 +129,10 @@ promote a version into migration-tested status merely because this help suite or
 
 ## Repository verification
 
-- `make test-beads-migrate` runs database-free instruction contracts and help-parser fixtures in
-  the normal gate. Fixtures reject parent-command fallback, unknown topics, prefix matches and
+- `make test-beads-migrate` runs database-free instruction contracts, helper tests and help-parser
+  fixtures. `BEADS_NATIVE_MIGRATION_TESTS=1 make test-beads-migrate` additionally exercises real
+  Dolt and lsof with synthetic data in an isolated temporary directory. It runs no bd migration,
+  server lifecycle, credential lookup or remote operation. Fixtures reject parent-command fallback, unknown topics, prefix matches and
   flags mentioned only in prose; harmless help-description changes are accepted.
 - `make test-beads-migrate-cli` is an opt-in version/help check in a temporary empty directory;
   it never invokes a live migration or opens the user's database. A missing bd is reported as skipped.
