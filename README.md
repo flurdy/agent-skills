@@ -20,7 +20,7 @@ catalog of Pi extensions or personally installed providers.
   protocol mechanics; watcher cadence and workflow policy remain in this repository's skills.
 - [Pi Session Mode](https://github.com/flurdy/pi-session-mode) — provides guarded plan/implement
   modes and scoped writer leases as an accidental-change guard, not a sandbox.
-- [Herdr Mods](https://github.com/flurdy/herdr-mods) — a separate Herdr App layout that uses the
+- [Herdr Workbench](https://github.com/flurdy/herdr-workbench) — a separate Herdr App layout that uses the
   [`next`](skills/next/SKILL.md) resolver for read-only multi-store Beads browsing. For Herdr
   terminal and window operations, see [`herdr-core`](skills/herdr-core/SKILL.md).
 
