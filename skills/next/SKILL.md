@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * 
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.32.0"
+version: "1.32.1"
 author: "flurdy"
 ---
 
@@ -59,10 +59,13 @@ resolution and lease rechecks never start servers. Do not automatically enter it
 from a scheduled/unattended tick or merely because a read failed.
 
 Run `next-select recover-check <repository>` and act only on `eligible`.
+Listing and recovery both require a reviewed `bd` version (1.3.x or exactly 1.4.1).
 Shared, proxied, external, auto-start-disabled and ambiguous stores are ineligible; a
 loopback listener equal to bd's own port record is bd bookkeeping, not a pin. A
 fresh exact command confirmation must disclose that `bd dolt start` may clean up
-orphan processes or initialise storage; it is not a start-only primitive. Attempt
+orphan processes, reclaim a port or initialise storage/identity. For 1.4.1 also disclose
+log rotation, generated config, possible port changes and private directory creation
+under `~/.beads` (see the recovery procedure). Attempt
 one visible `cd <directory> && bd --sandbox dolt start` from the store's own
 repository, then retry the original strict read once only on success. Preserve guards, diagnostics and safe recheck rules;
 never drop `--readonly`, loop, repair, sync or claim a bead as part of recovery.

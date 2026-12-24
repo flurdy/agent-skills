@@ -4,8 +4,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import socket
+import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from workspace_fixture import SKILL_DIR, WorkspaceFixture, issue
 
@@ -24,7 +26,8 @@ class DoltRecoveryTest(WorkspaceFixture):
         return directory
 
     def assess(self, directory: Path, **environ: str) -> dict:
-        return dolt_recovery.assess(directory, environ={"HOME": str(self.home), **environ})
+        with patch.object(dolt_recovery, "bd_version", return_value="1.4.1"):
+            return dolt_recovery.assess(directory, environ={"HOME": str(self.home), **environ})
 
     def test_stopped_bd_owned_server_with_its_own_listener_pin_is_eligible(self) -> None:
         directory = self.stopped_store()
@@ -105,7 +108,42 @@ class DoltRecoveryTest(WorkspaceFixture):
         self.assertEqual(payload["command"], {
             "cwd": directory, "argv": ["bd", "--sandbox", "dolt", "start"],
             "shell": f"cd {directory} && bd --sandbox dolt start"})
-        self.assertEqual([call["arguments"] for call in self.recorded_calls()], [["version", "--json"]])
+        self.assertEqual([call["arguments"] for call in self.recorded_calls()], [["version", "--json", "--readonly"]])
+
+    def test_listing_and_recover_check_share_the_version_gate(self) -> None:
+        workspace = self.create_workspace(repositories={"down": {"faults": {"ready": "dolt-down"}}})
+        self.make_stopped_server(self.base / "sources" / "down")
+        for version in ("1.3.4", "1.4.1", "1.4.0", "1.4.10", "1.4.1-rc1", "1.3.bad", ""):
+            with self.subTest(version=version):
+                self.environment["FAKE_BD_VERSION"] = version
+                listing = self.run_script(SKILL_DIR / "scripts" / "next-bd", workspace, "--safe-json")
+                hint = json.loads(listing.stdout)["unavailable_stores"][0]["hint"]
+                result = self.run_script(NEXT_SELECT, workspace, "recover-check", "down", check=False)
+                payload = json.loads(result.stdout)
+                if version in ("1.3.4", "1.4.1"):
+                    self.assertEqual(result.returncode, 0, payload)
+                    self.assertIn("/next recover down", hint)
+                    self.assertIn(payload["command"]["shell"], hint)
+                else:
+                    self.assertEqual(result.returncode, 8, payload)
+                    self.assertNotIn("command", payload)
+                    self.assertIn(payload["reasons"][0], hint)
+                    self.assertNotIn("/next recover down", hint)
+                    self.assertNotIn("bd --sandbox dolt start", hint)
+        self.assertTrue(all("--readonly" in call["arguments"] for call in self.recorded_calls()))
+
+    def test_failed_or_malformed_version_probe_cannot_authorize_recovery(self) -> None:
+        directory = self.stopped_store()
+        for failure in (FileNotFoundError(), subprocess.TimeoutExpired("bd", 5),
+                        subprocess.CalledProcessError(1, "bd")):
+            with self.subTest(failure=failure), patch.object(subprocess, "run", side_effect=failure):
+                result = dolt_recovery.assess(directory, environ={"HOME": str(self.home)})
+                self.assertFalse(result["eligible"])
+                self.assertIn("version unknown", result["reasons"][0])
+        for stdout in ("{", "[]", '{"version": 1}', '{"version": "untrusted"}'):
+            with self.subTest(stdout=stdout), patch.object(subprocess, "run") as run:
+                run.return_value.stdout = stdout
+                self.assertIsNone(dolt_recovery.bd_version())
 
     def test_recover_check_refuses_uncharacterized_bd_unknown_and_ineligible_stores(self) -> None:
         workspace = self.create_workspace(repositories={"down": {}, "plain": {}})
@@ -135,7 +173,9 @@ class DoltRecoveryTest(WorkspaceFixture):
         self.assertIn("bd --sandbox dolt start", stores["down"])
         self.assertNotIn("/next recover pinned", stores["pinned"])
         self.assertIn("not eligible for `/next recover`", stores["pinned"])
-        self.assertFalse(any(call["arguments"][0] in ("version", "dolt") for call in self.recorded_calls()))
+        calls = [call["arguments"] for call in self.recorded_calls()]
+        self.assertIn(["version", "--json", "--readonly"], calls)
+        self.assertFalse(any("dolt" in args for args in calls))
 
     @staticmethod
     def rewrite(path: Path, old: str, new: str) -> None:

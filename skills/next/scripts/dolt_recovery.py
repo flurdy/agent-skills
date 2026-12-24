@@ -1,8 +1,8 @@
 """Read-only eligibility of a stopped, bd-owned local Dolt server for attended recovery.
 
-Reads files, environment names and one loopback TCP connect; never runs bd or starts
-anything. Anything unrecognised or unproven makes the store ineligible. Reasons name
-keys and paths, never configuration values."""
+Checks files, environment names, loopback TCP and bd's read-only version output.
+Never starts a server. Anything unrecognised or unproven makes the store ineligible.
+Reasons name keys and paths, never configuration values."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import socket
+import subprocess
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -29,6 +30,18 @@ def start_command(directory: str) -> str:
     return f"cd {shlex.quote(directory)} && {shlex.join(START_ARGV)}"
 
 
+def bd_version() -> str | None:
+    try:
+        result = subprocess.run(["bd", "version", "--json", "--readonly"], capture_output=True,
+                                text=True, timeout=5, check=True)
+        version = json.loads(result.stdout).get("version")
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None
+    if isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        return version
+    return None
+
+
 def assess(directory: Path | str, environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     environ = os.environ if environ is None else environ
     home = Path(environ.get("HOME") or Path.home())
@@ -39,7 +52,14 @@ def assess(directory: Path | str, environ: Mapping[str, str] | None = None) -> d
     check_bd_config(root, environ, home, reasons)
     if not reasons and port is not None:
         check_stopped(root / ".beads", port, reasons)
-    return {"eligible": not reasons, "reasons": reasons, "directory": str(root), "port": port}
+    version = None
+    if not reasons:
+        version = bd_version()
+        if not version or not (version.startswith("1.3.") or version == "1.4.1"):
+            reasons.append(f"bd {version or 'version unknown'} has uncharacterized `dolt start` "
+                           "semantics (expected 1.3.x or 1.4.1)")
+    return {"eligible": not reasons, "reasons": reasons, "directory": str(root), "port": port,
+            "bd_version": version}
 
 
 def check_store(root: Path, reasons: list[str]) -> int | None:

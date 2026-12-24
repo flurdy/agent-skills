@@ -12,7 +12,7 @@ is not a request to work around it: report it and leave the lifecycle to the own
 
 ## Why not auto-start on read?
 
-In bd 1.3.x, strict `--readonly` disables both server auto-start and maintenance.
+In bd 1.3.x and 1.4.1, strict `--readonly` disables both server auto-start and maintenance.
 Dropping it enables more than startup. A stopped bd-owned server therefore stays
 down after a reboot until something starts it; ordinary bd commands may auto-start
 it, but `/next` reads never do.
@@ -27,8 +27,20 @@ Source contracts (re-checked for 1.3.4): bd's
 [`effectiveRootStorePolicy`](https://github.com/steveyegge/beads/blob/v1.3.4/cmd/bd/main.go),
 [`dolt start`](https://github.com/steveyegge/beads/blob/v1.3.4/cmd/bd/dolt.go), and
 [`Start`](https://github.com/steveyegge/beads/blob/v1.3.4/internal/doltserver/doltserver.go).
-`recover-check` refuses any `bd` outside the characterized 1.3.x series; unknown
-semantics stop recovery, never justify another command or stripped flags.
+
+Re-checked for **1.4.1**: [strict read policy and store-free commands](https://github.com/gastownhall/beads/blob/v1.4.1/cmd/bd/main.go),
+[version output](https://github.com/gastownhall/beads/blob/v1.4.1/cmd/bd/version.go),
+[explicit start](https://github.com/gastownhall/beads/blob/v1.4.1/cmd/bd/dolt.go) and
+[managed startup](https://github.com/gastownhall/beads/blob/v1.4.1/internal/doltserver/doltserver.go).
+`version` and `dolt start` skip normal store initialization. Start still takes the
+lifecycle lock, checks for a running server, cleans up orphans and can adopt a
+server or choose a new port. It generates a server config with `secure_file_priv`.
+Never use `--force` or treat bd's own guards as a replacement for the checks below.
+
+Listing and `recover-check` share one eligibility check. After the local checks pass,
+`bd version --json --readonly` must report a numeric 1.3.x release or exactly 1.4.1.
+A failed, timed-out (5 seconds), malformed or unreviewed version means no recovery
+offer and no start command. Review startup semantics before adding another release.
 
 ## 1. Reproduce the failure and run the eligibility check, read-only
 
@@ -54,7 +66,7 @@ prefix, partial path or stderr prose, and never substitute your own inspection f
 ## 2. What eligibility proves (unknown means ineligible)
 
 The helper ([`scripts/dolt_recovery.py`](../scripts/dolt_recovery.py)) reads files,
-environment variable names and one loopback TCP connect. It never prints credentials
+environment variable names, one loopback TCP connect and the CLI version. It never prints credentials
 or configuration values, only key names and paths. It requires all of:
 
 - A canonical Git root (no worktree indirection) with its own regular, non-symlink
@@ -97,7 +109,9 @@ repository paths, a codemode batch or another checkout.
 
 Disclose: this starts a background local process and writes runtime state under
 `.beads/`; bd may also clean up orphan processes, reclaim a port or initialise
-storage/identity. `--sandbox` disables Dolt auto-push, **not** those lifecycle
+storage/identity. On 1.4.1 it can also rotate logs, change the port, write
+`.beads/dolt-server-config.yaml` and create a private directory under `~/.beads`
+for `secure_file_priv`. `--sandbox` disables Dolt auto-push, **not** those lifecycle
 effects. No remote sync, publication, migration or repair is requested. Starting
 does not claim a bead or acquire a source lease. Obtain fresh explicit approval for
 this one command.

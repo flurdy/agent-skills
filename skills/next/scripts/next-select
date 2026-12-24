@@ -33,7 +33,6 @@ UNAVAILABLE_EXIT = 5
 STALE_EXIT = 6
 MACHINE_MISMATCH_EXIT = 7
 RECOVERY_INELIGIBLE_EXIT = 8
-CHARACTERIZED_BD_SERIES = "1.3."
 CLAIM_VERSION = "agent-claim:v1"
 SESSION_ID_VARIABLES = (
     "PI_SESSION_ID",
@@ -516,16 +515,6 @@ def related(selector: str) -> tuple[dict[str, Any], int]:
     return {**payload, "status": "none"}, NOT_FOUND_EXIT
 
 
-def bd_version() -> str | None:
-    try:
-        result = subprocess.run(["bd", "version", "--json"], capture_output=True, check=False,
-                                text=True, timeout=COMMAND_TIMEOUT_SECONDS)
-        version = json.loads(result.stdout).get("version") if result.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
-        return None
-    return version if isinstance(version, str) else None
-
-
 def recover_check(repository: str) -> tuple[dict[str, Any], int]:
     collector = load_collector()
     _, sources = usable_sources(collector)
@@ -539,13 +528,9 @@ def recover_check(repository: str) -> tuple[dict[str, Any], int]:
     if error is not None:
         return {**payload, "status": "ineligible", "reasons": [error]}, RECOVERY_INELIGIBLE_EXIT
     check = collector.dolt_recovery.assess(source.directory)
-    version = bd_version()
-    reasons = list(check["reasons"])
-    if version is None or not version.startswith(CHARACTERIZED_BD_SERIES):
-        reasons.append(f"bd {version or 'version unknown'} has uncharacterized `dolt start` "
-                       f"semantics (expected {CHARACTERIZED_BD_SERIES}x)")
-    payload.update(directory=check["directory"], port=check["port"], bd_version=version, reasons=reasons)
-    if reasons:
+    payload.update(directory=check["directory"], port=check["port"],
+                   bd_version=check["bd_version"], reasons=check["reasons"])
+    if not check["eligible"]:
         return {**payload, "status": "ineligible"}, RECOVERY_INELIGIBLE_EXIT
     command = {"cwd": check["directory"], "argv": collector.dolt_recovery.START_ARGV,
                "shell": collector.dolt_recovery.start_command(check["directory"])}
