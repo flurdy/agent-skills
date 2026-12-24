@@ -23,11 +23,15 @@ line_of() {
 [[ -f "$SKILL" ]] || fail "missing reply-comments skill"
 
 for invariant in \
-    'version: "1.3.0"' \
+    'version: "1.4.0"' \
     'Skip outdated items unless the record has `needsClosure: true`' \
     'no longer `needsClosure`' \
     'without having been selected as `needsClosure`' \
-    '`owner/repo#number`' \
+    '`[host/]owner/repo#number`' \
+    'gh-pr-feedback.py --host {host}' \
+    'gh-pr-reply-comment.sh --host {host}' \
+    'gh-pr-conversation-comment.sh --host {host}' \
+    'gh-pr-resolve-thread.sh --host {host}' \
     'stable `identity`' \
     '`updateKey`' \
     '`stateKey`' \
@@ -100,6 +104,25 @@ PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/gh-pr-resolve-thread.sh" THREAD_1
 mapfile -t args <"$GH_ARGS_LOG"
 [[ "${args[0]}" == api && "${args[1]}" == graphql ]] || fail 'resolution helper did not use GraphQL'
 printf '%s\n' "${args[@]}" | grep -F >/dev/null 'threadId=THREAD_1' || fail 'resolution helper lost thread ID'
+
+# Every helper sends an explicit host to gh, and never falls back when its value is empty.
+while read -r script arguments; do
+    read -ra arguments <<<"$arguments"
+    PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/$script" --host ghe.example.com "${arguments[@]}"
+    mapfile -t args <"$GH_ARGS_LOG"
+    [[ "${args[*]:0:3}" == 'api --hostname ghe.example.com' ]] || fail "$script lost its host: ${args[*]}"
+    : >"$GH_ARGS_LOG"
+    if PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/$script" --host '' "${arguments[@]}" >/dev/null 2>&1; then
+        fail "$script accepted an empty host"
+    fi
+    [[ ! -s "$GH_ARGS_LOG" ]] || fail "$script called gh with an empty host"
+done <<'EOF'
+gh-pr-conversation-comment.sh acme widgets 42 Fixed.
+gh-pr-reply-comment.sh acme widgets 42 101 Fixed.
+gh-pr-resolve-thread.sh THREAD_1
+gh-pr-review-threads.sh acme widgets 42
+gh-pr-comments.sh acme widgets 42
+EOF
 
 if PATH="$TMP/bin:$PATH" "$SKILL_DIR/scripts/gh-pr-conversation-comment.sh" acme widgets 42 >/dev/null 2>&1; then
     fail 'conversation helper accepted missing body'

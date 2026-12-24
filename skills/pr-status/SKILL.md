@@ -57,7 +57,7 @@ on the same host, and repository, exact-head and clean-tree checks still govern 
 
 [`scripts/gh-pr-inline-comments.sh`](scripts/gh-pr-inline-comments.sh) owns the legacy REST
 inline-comment projection used by `review-comments` and `reply-comments`. It takes
-`<owner> <repo> <number>` and requires Bash plus authenticated `gh`. Missing tools and API failures
+`[--host <host>] <owner> <repo> <number>` and requires Bash plus authenticated `gh`. Missing tools and API failures
 return nonzero; stdout, stderr and the API exit status pass through without retries. This preserves
 the old single-page response, not a complete or normalized feedback inventory. The consumers retain
 forwarding `gh-pr-comments.sh` entry points for existing permission rules. The distinct composite

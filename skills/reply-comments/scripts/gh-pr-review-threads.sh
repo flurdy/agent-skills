@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# Usage: gh-pr-review-threads.sh <owner> <repo> <number>
+# Usage: gh-pr-review-threads.sh [--host <host>] <owner> <repo> <number>
 # Returns thread IDs, resolution status, and first comment databaseId + body
-gh api graphql \
+# --host targets that GitHub host; without it gh uses its default host.
+HOST_ARGS=()
+if [[ ${1:-} == --host ]]; then
+    HOST_ARGS=(--hostname "${2:?--host needs a value}")
+    shift 2
+fi
+
+gh api "${HOST_ARGS[@]}" graphql \
   -f query='query($owner:String!,$repo:String!,$pr:Int!){
     repository(owner:$owner,name:$repo){
       pullRequest(number:$pr){

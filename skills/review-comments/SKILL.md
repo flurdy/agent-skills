@@ -5,7 +5,7 @@ allowed-tools: "Read,Edit,Grep,Glob,Bash(~/.agents/skills/next/scripts/next-sele
 model-tier: premium
 model: opus
 effort: high
-version: "2.1.0"
+version: "2.2.0"
 author: "flurdy"
 ---
 
@@ -22,6 +22,7 @@ confirmed remote actions.
 /review-comments                         # PR for the current branch
 /review-comments 123                     # backward-compatible current-repository selector
 /review-comments owner/repo#123          # repository-qualified selector from the watcher
+/review-comments ghe.example.com/owner/repo#123  # host-qualified (GitHub Enterprise)
 /review-comments owner/repo#123 inline:C1 conversation:I2
 ```
 
@@ -31,7 +32,7 @@ Trailing stable identities preselect candidates but never authorize an edit or r
 
 ### 1. Resolve the PR and Checkout
 
-Accept `owner/repo#number` or a numeric PR. With no selector, resolve the current branch through:
+Accept `[host/]owner/repo#number` or a numeric PR. With no selector, resolve the current branch through:
 
 ```bash
 ~/.agents/skills/review-comments/scripts/gh-pr-current-info.sh
@@ -41,9 +42,14 @@ For a numeric selector, derive owner/repository from the current checkout. For a
 selector, use its owner/repository for every GitHub call. Fetch PR metadata, head SHA, branch, body,
 and changed files read-only.
 
+Settle the host once, following [GitHub hosts](../pr-status/SKILL.md#github-hosts): the selector's
+host, else the host in the current branch's PR `url`, else the default host. Pass it to every helper
+as `--host {host}`, and give `gh pr view`, `diff` and `checks` the full
+`https://{host}/{owner}/{repo}/pull/{number}` URL. Never retry a failed lookup on another host.
+
 Before offering a local fix, prove that the current directory is a matching checkout:
 
-1. `origin` resolves to the selected owner/repository;
+1. `origin` resolves to the selected owner/repository on the selected host;
 2. the current branch/HEAD represents the selected PR head;
 3. the working tree's pre-existing changes are understood and will not be overwritten.
 
@@ -56,7 +62,7 @@ fix actions are unavailable. Tell the user which checkout is required.
 Use one bounded read-only call:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-feedback.py {owner} {repo} {pr_number}
+~/.agents/skills/pr-status/scripts/gh-pr-feedback.py --host {host} {owner} {repo} {pr_number}
 ```
 
 Read `records`, `partial`, and `errors`. Preserve each candidate's stable `identity`, `updatedAt`,
@@ -66,10 +72,10 @@ invented.
 
 If `partial` is true, show available records and failed sources. The user may select an available
 record, but do not infer that an absent record is handled. If the helper is unavailable, the
-existing `gh-pr-view-reviews.sh` and the shared inline-comment reader remain a compatibility fallback:
+existing `gh-pr-view-reviews.sh` (pass the PR URL) and the shared inline-comment reader remain a compatibility fallback:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-inline-comments.sh {owner} {repo} {pr_number}
+~/.agents/skills/pr-status/scripts/gh-pr-inline-comments.sh --host {host} {owner} {repo} {pr_number}
 ```
 
 This Bash helper requires authenticated `gh`; missing tools or API failures return nonzero.
@@ -199,7 +205,7 @@ commit and report the bead mismatch; remote handoff preparation may continue.
 ### 8. Prepare the Remote Handoff
 
 Draft replies only for selected items. Keep a bounded session ledger keyed by
-`repository/PR/identity/updateKey` with validation, files/tests, commit SHA, intended reply surface,
+`host/repository/PR/identity/updateKey` with validation, files/tests, commit SHA, intended reply surface,
 prepared body, and resolution eligibility.
 
 - Humans receive short polite responses with evidence.
@@ -208,10 +214,11 @@ prepared body, and resolution eligibility.
 - A rationale must say no change was made.
 - CI annotations, approvals, status noise, and skipped lifecycle records have no reply.
 
-Do not call a reply, conversation-comment, or resolution helper here. Render the exact next command:
+Do not call a reply, conversation-comment, or resolution helper here. Render the exact next command, always naming the host (github.com included) so replies
+cannot go to a different default host:
 
 ```text
-/reply-comments owner/repo#123 identity1 identity2 ...
+/reply-comments host/owner/repo#123 identity1 identity2 ...
 ```
 
 `/reply-comments` must independently re-fetch and reconfirm push, posting, and resolution.

@@ -5,7 +5,7 @@ allowed-tools: "Read,Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*
 model-tier: standard
 model: sonnet
 effort: high
-version: "1.3.0"
+version: "1.4.0"
 author: "flurdy"
 ---
 
@@ -22,6 +22,7 @@ previous run, or approval of another action.
 /reply-comments                         # PR for the current branch; select eligible items
 /reply-comments 123                     # backward-compatible current-repository selector
 /reply-comments owner/repo#123          # repository-qualified selector
+/reply-comments ghe.example.com/owner/repo#123  # host-qualified (GitHub Enterprise)
 /reply-comments owner/repo#123 inline:C1 conversation:I2
 ```
 
@@ -31,22 +32,27 @@ Arguments identify candidates only. They are not permission to push, post, or re
 
 ### 1. Resolve the PR and Checkout
 
-Accept `owner/repo#number` or a numeric PR. With no selector, resolve the current branch through:
+Accept `[host/]owner/repo#number` or a numeric PR. With no selector, resolve the current branch through:
 
 ```bash
 ~/.agents/skills/reply-comments/scripts/gh-pr-current-info.sh
 ```
 
 Use the selected owner/repository for every GitHub call. Before offering a push, prove the current
-checkout's `origin`, branch, and HEAD correspond to that PR. Do not switch, fetch, reset, clean,
+checkout's `origin` (including its host), branch, and HEAD correspond to that PR. Do not switch, fetch, reset, clean,
 merge, rebase, or overwrite work. A repository mismatch disables the push gate but does not prevent
 a separately validated answer/rationale from being prepared.
+
+Settle the host once, following [GitHub hosts](../pr-status/SKILL.md#github-hosts): the selector's
+host, else the host in the current branch's PR `url`, else the default host. Pass it to every helper
+as `--host {host}`, show it in each confirmation, and give `gh pr view` the full
+`https://{host}/{owner}/{repo}/pull/{number}` URL. Never retry a failed call on another host.
 
 ### 2. Restore Bounded Handled State
 
 Carry forward `/review-comments` state when it exists. Otherwise reconstruct validation and prepared
 replies read-only before offering any remote action. Keep at most 500 handled actions keyed by
-`repository/PR/identity/updateKey`, recording validation, commit SHA, push result, posted reply ID,
+`host/repository/PR/identity/updateKey`, recording validation, commit SHA, push result, posted reply ID,
 and resolution result.
 
 On retry:
@@ -72,7 +78,7 @@ unresolved, no self reply); those remain eligible for an inline reply and thread
 Before preparing remote gates, re-fetch the normalized inventory:
 
 ```bash
-~/.agents/skills/pr-status/scripts/gh-pr-feedback.py {owner} {repo} {pr_number}
+~/.agents/skills/pr-status/scripts/gh-pr-feedback.py --host {host} {owner} {repo} {pr_number}
 ```
 
 Compare each selected stable `identity`, `updateKey`, and `stateKey` with the validated version. If
@@ -149,13 +155,13 @@ For each still-current confirmed item, use exactly one endpoint:
 **Inline review** — root comment target:
 
 ```bash
-~/.agents/skills/reply-comments/scripts/gh-pr-reply-comment.sh {owner} {repo} {pr_number} {targets.reply.commentId} "{body}"
+~/.agents/skills/reply-comments/scripts/gh-pr-reply-comment.sh --host {host} {owner} {repo} {pr_number} {targets.reply.commentId} "{body}"
 ```
 
 **Top-level conversation or review summary** — new PR conversation comment:
 
 ```bash
-~/.agents/skills/reply-comments/scripts/gh-pr-conversation-comment.sh {owner} {repo} {pr_number} "{body}"
+~/.agents/skills/reply-comments/scripts/gh-pr-conversation-comment.sh --host {host} {owner} {repo} {pr_number} "{body}"
 ```
 
 Record the returned reply/comment ID before moving to the next item. If a result is ambiguous, stop
@@ -184,7 +190,7 @@ new `AskUserQuestion` confirmation, separate from reply permission:
 After confirmation, re-fetch once more. For each still-current unresolved thread, call visibly:
 
 ```bash
-~/.agents/skills/reply-comments/scripts/gh-pr-resolve-thread.sh {targets.resolveThreadId}
+~/.agents/skills/reply-comments/scripts/gh-pr-resolve-thread.sh --host {host} {targets.resolveThreadId}
 ```
 
 Record success per thread. Do not retry an unknown result automatically and never resolve a thread

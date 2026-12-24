@@ -22,10 +22,12 @@ line_of() {
 [[ -f "$SKILL" ]] || fail "missing review-comments skill"
 
 for invariant in \
-    'version: "2.1.0"' \
+    'version: "2.2.0"' \
     '`needsClosure: true`' \
     'triage hint `needs closure`' \
-    '`owner/repo#number`' \
+    '`[host/]owner/repo#number`' \
+    'gh-pr-feedback.py --host {host}' \
+    '/reply-comments host/owner/repo#123' \
     'matching checkout' \
     'stable `identity`' \
     '`updateKey`' \
