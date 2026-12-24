@@ -11,6 +11,7 @@ Options:
   --list         Include non-selectable in-progress, blocked, deferred tables for this
                  machine (other machines' rows move to Other machines), plus a P4
                  backlog table when fewer than 3 beads are ready
+  --narrow       Full listing as wrapping entries for narrow screens (implies --list)
   --backlog      Always include the P4 backlog table with --list
   --status       Show only the in-progress, blocked and deferred tables (overrides --list)
   --related[=BEAD]
@@ -28,6 +29,7 @@ EOF
 }
 
 FULL_LIST=false
+NARROW=false
 SHOW_BACKLOG=false
 STATUS_ONLY=false
 RELATED=false
@@ -42,6 +44,7 @@ TYPE_FILTER=""
 for arg in "$@"; do
   case "$arg" in
     --list)        FULL_LIST=true ;;
+    --narrow)      FULL_LIST=true; NARROW=true ;;
     --backlog)     SHOW_BACKLOG=true ;;
     --status)      STATUS_ONLY=true ;;
     --related)     RELATED=true ;;
@@ -80,6 +83,7 @@ fi
 
 jq -r \
   --arg full_list "$FULL_LIST" \
+  --arg narrow "$NARROW" \
   --arg show_ip "$SHOW_IN_PROGRESS" \
   --arg show_backlog "$SHOW_BACKLOG" \
   --arg status_only "$STATUS_ONLY" \
@@ -92,6 +96,7 @@ jq -r \
   --arg type_filter "$TYPE_FILTER" '
   def text: (. // "—") | tostring | gsub("[\u0000-\u001f\u007f-\u009f]+"; " ");
   def cell: text | gsub("\\|"; "&#124;");
+  def markdown_text: text | gsub("(?<mark>[][\\\\*_`<>~])"; "\\\(.mark)");
   def row: "| " + (map(cell) | join(" | ")) + " |";
   def overlap_ids($claims):
     . as $candidate |
@@ -109,6 +114,18 @@ jq -r \
     (if $workspace then [.repository] else [] end) +
     [.id, (if .priority == null then "—" else "P\(.priority)" end), .issue_type,
      (.labels // [] | if length == 0 then "-" else join(", ") end), .title, parent_cell];
+  # Use the same headers and values for both layouts, including optional section fields.
+  def narrow_entry($headers):
+    [$headers, .] | transpose | map({key: .[0], value: (.[1] | markdown_text)}) | from_entries |
+    (if has("#") then .["#"] + ". " else "" end) as $number |
+    "- **\($number)\(.Pri) — \(.Title)**  \n" +
+    (del(.["#"], .Pri, .Title) | to_entries | map("  \(.key): \(.value)") | join("  \n"));
+  def listing_rows($headers):
+    if $narrow == "true" and $status_only != "true" and $safe_output != "true" then
+      if length == 0 then "_None._" else map(narrow_entry($headers)) | join("\n\n") end
+    else
+      ($headers | row) + "\n" + ($headers | map("---") | row) + "\n" + (map(row) | join("\n"))
+    end;
   def safe_table($title; $rows; $workspace; $numbered; $overlap):
     ((if $numbered then ["#"] else [] end) + issue_headers($workspace) + ["Lease check"] +
       (if $overlap then ["Shared service"] else [] end)) as $headers |
@@ -136,9 +153,8 @@ jq -r \
       (if any($shown[]; .machine_status != ["ready"]) then
         "Claimed and waiting work for other machines is listed here only; `/next status` shows its full tables.\n\n"
       else "" end) +
-      ($headers | row) + "\n" + ($headers | map("---") | row) + "\n" +
-      ($shown | map(
-        issue_fields($workspace) + [(.machine_status | join(", ")), .machine_eligibility.reason] | row) | join("\n"))
+      ($shown | map(issue_fields($workspace) + [(.machine_status | join(", ")), .machine_eligibility.reason]) |
+        listing_rows($headers))
     end;
   def unavailable_notice($stores):
     if ($stores | length) == 0 then "" else
@@ -163,14 +179,13 @@ jq -r \
     (if $title | ascii_downcase | contains("in progress") then "\nTracker claims; session activity unverified.\n" else "" end) +
     (if $extra == "Defer until" then elapsed_note($rows) else "" end) +
     (if ($rows | length) == 0 then "\n_None._" else
-      "\n" + ($headers | row) + "\n" + ($headers | map("---") | row) + "\n" +
-      ($rows | sort_by(.priority, .created_at, (.repository // ""), .id) | map(
-        (issue_fields($workspace) +
-          (if $extra == "Blocked by" then [blocker_context]
-           elif $extra == "Defer until" then [defer_cell]
-           elif $extra == "Updated" then [(.updated_at // .created_at // "—")[0:10]]
-           else [] end)) | row
-      ) | join("\n"))
+      "\n" + ($rows | sort_by(.priority, .created_at, (.repository // ""), .id) | map(
+        issue_fields($workspace) +
+        (if $extra == "Blocked by" then [blocker_context]
+         elif $extra == "Defer until" then [defer_cell]
+         elif $extra == "Updated" then [(.updated_at // .created_at // "—")[0:10]]
+         else [] end)
+      ) | listing_rows($headers))
     end);
   def safe_section($title; $rows; $workspace; $extra):
     if ($rows | length) == 0 then "" else non_ready_table($title; "beads; not selectable"; $rows; $workspace; $extra) end;
@@ -303,10 +318,9 @@ jq -r \
   else
     (["#"] + issue_headers($workspace)) as $headers |
     ("## Ready to Work (\($ranked | length) beads)\n" +
-    ($headers | row) + "\n" + ($headers | map("---") | row) + "\n" +
-    ($ranked | to_entries | map(
-      [.key + 1] + (.value | issue_fields($workspace)) | row
-    ) | join("\n"))) as $ready_table |
+    (if $narrow == "true" then "\n" else "" end) +
+    ($ranked | to_entries | map([.key + 1] + (.value | issue_fields($workspace))) |
+      listing_rows($headers))) as $ready_table |
     (if ($diagnostics | length) > 0 then
       "\n\nSource diagnostics:\n" + ($diagnostics | map("- " + .) | join("\n"))
     else "" end) as $diagnostics_block |

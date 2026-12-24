@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * 
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.31.0"
+version: "1.32.0"
 author: "flurdy"
 ---
 
@@ -35,6 +35,7 @@ each workflow's boundaries and all required approvals. Never select a second bea
 ```bash
 /next                    # Show ready beads as a ranked table (same as `list`)
 /next list               # Explicitly render the full ranked table, then ask which to pick
+/next narrow             # Same listing as wrapping entries for narrow screens
 /next backlog            # Same, always including the P4 backlog table
 /next status             # Only in-progress, blocked and deferred tables; no picker
 /next related [<bead>]   # Beads one hop from a bead or this session's claimed work; no picker
@@ -268,6 +269,7 @@ When invoked:
 2. Parse command argument:
    - `recover <repository>`: Follow [attended recovery](references/dolt-recovery.md);
      do not pass `recover` to `next-bd` or treat it as a bead selector.
+   - `narrow`: Run `next-bd --narrow`; reproduce the complete output verbatim in the visible reply and add the usual picker prompt. See **Narrow listing** below.
    - `backlog`: Run `next-bd --list --backlog` and render it as in Listing Mode
    - `status`: Follow **Status Mode** below; never pick or claim
    - `related [<bead-id> | <repo>:<bead-id>]`: Follow **Related Mode** below; never pick or claim
@@ -716,6 +718,25 @@ When listing:
    options so the selection resolves against the list they saw and keeps its owning store.
 
 Listing mode never marks anything `in_progress`. It only selects work once the user replies.
+
+## Narrow listing
+
+`/next narrow` is the ordinary read-only listing for a phone-width display. Run:
+
+```bash
+~/.agents/skills/next/scripts/next-bd --narrow
+```
+
+Reproduce its complete Markdown **verbatim in the visible reply**, including every section,
+notice, metadata field, empty section and ready item; do not rebuild a table or summarize it.
+Entries wrap naturally instead of squeezing table cells. Only ready items are numbered. Append
+`Pick a number from ready work, a ready bead ID, or type task/bug/quick to auto-pick.`
+
+The numbers and ordering are identical to the ordinary listing: resolve a number through
+`next-select` with the displayed `--expect-id`, as for `/next list`. No claim occurs until
+selection. `--narrow --backlog` also includes P4 backlog. This does not change `/next safe`,
+its native helper, or its verbatim rendering contract. Long indivisible identifiers and paths
+remain as recorded; wrapping those depends on the client.
 
 ## Handling Edge Cases
 

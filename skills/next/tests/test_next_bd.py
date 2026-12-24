@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import textwrap
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -70,11 +71,98 @@ class NextBdTest(WorkspaceFixture):
         self.assertTrue(all("--readonly" in call["arguments"] for call in calls))
         self.assertTrue(all(call["arguments"][0] in ("list", "blocked") for call in calls))
 
+    def test_narrow_listing_preserves_sections_fields_and_picker(self) -> None:
+        date = "2026-01-01T00:00:00Z"
+        title = "A long title that wraps naturally on a phone width display"
+        row = {**issue("first", 1, "task", date, labels=["one", "two"]),
+               "title": title, "parent": "parent"}
+        data = {"ready": [row, issue("second", 2, "bug", date), issue("later", 4, "task", date)],
+                "in_progress": [issue("claim", 2, "task", date)],
+                "blocked": [{**issue("blocked", 2, "bug", date), "blocked_by": ["dep"]}],
+                "deferred": [{**issue("deferred", 3, "task", date), "defer_until": "2099-01-01T00:00:00Z"}]}
+        workspace = self.create_workspace(root_data=data, repositories={
+            "healthy": {"ready": [issue("member", 2, "task", date)]},
+            "broken": {"faults": {"ready": "error"}},
+        })
+        local = self.base / "local"
+        self.create_store(local, **data)
+        for directory, is_workspace in ((local, False), (workspace, True)):
+            with self.subTest(workspace=is_workspace):
+                wide = self.run_next(directory, "--list", "--backlog").stdout
+                narrow = self.run_next(directory, "--narrow", "--backlog").stdout
+                for heading in ("Blocked", "Deferred", "Backlog", "In Progress", "Ready to Work"):
+                    self.assertIn("## " + heading, wide)
+                    self.assertIn("## " + heading, narrow)
+                self.assertNotIn("| ---", narrow)
+                for field in ("Blocked by: dep", "Defer until: 2099-01-01T00:00:00Z",
+                              "Updated: 2026-01-01", "ID: claim", "Tracker claims; session activity unverified."):
+                    self.assertIn(field, narrow)
+                if is_workspace:
+                    self.assertIn("Repo: workspace", narrow)
+                    self.assertIn("Beads store unavailable", narrow)
+                    self.assertIn("Source diagnostics:", narrow)
+                candidates = json.loads(self.run_next(directory, "--json").stdout)
+                before, ready = narrow.split("## Ready to Work", 1)
+                self.assertNotRegex(before, r"\*\*[0-9]+\. P")
+                entries = ready.strip().split("\n\n")[1:]
+                for n, (entry, candidate) in enumerate(zip(entries, candidates, strict=True), 1):
+                    owner = candidate.get("repository", "local")
+                    repo = f"{owner} | " if is_workspace else ""
+                    self.assertIn(f"| {n} | {repo}{candidate['id']} |", wide)
+                    lines = entry.split("  \n")
+                    self.assertEqual(lines[0], f"- **{n}. P{candidate['priority']} — {candidate['title']}**")
+                    self.assertEqual(lines[1:], ([f"  Repo: {owner}"] if is_workspace else []) + [
+                        f"  ID: {candidate['id']}", f"  Type: {candidate['issue_type']}",
+                        "  Labels: " + (", ".join(candidate["labels"]) or "-"),
+                        "  Parent: " + (candidate.get("parent") or "—"),
+                    ])
+                    # Simulate soft wrapping each actual Markdown line, not a table cell.
+                    for width in (36, 40):
+                        wrapped = [textwrap.wrap(line.replace("**", ""), width=width,
+                                                 subsequent_indent="  ", break_long_words=False) for line in lines]
+                        self.assertTrue(all(len(part) <= width for line in wrapped for part in line))
+                        if candidate["title"] == title:
+                            self.assertGreater(len(wrapped[0]), 1)
+                            self.assertIn(title, " ".join(part.strip() for part in wrapped[0]))
+                    resolved = self.run_script(SKILL_DIR / "scripts" / "next-select", directory,
+                                               "resolve", str(n), "--expect-id", candidate["id"])
+                    selection = json.loads(resolved.stdout)
+                    self.assertEqual(selection["id"], candidate["id"])
+                    self.assertEqual(selection["repository"], owner)
+        calls = self.recorded_calls()
+        self.assertTrue(all("--readonly" in call["arguments"] for call in calls))
+        self.assertFalse(any(call["arguments"][0] in ("update", "comments") for call in calls))
+
+    def test_narrow_other_machine_and_safe_contract(self) -> None:
+        local = self.base / "local"
+        (self.home / ".agents").mkdir()
+        (self.home / ".agents" / "AGENTS.local.md").write_text("- Machine: desk-a.\n")
+        foreign = issue("foreign", 2, "task", "2026-01-01T00:00:00Z", labels=["run-on:desk-b"])
+        self.create_store(local, ready=[foreign, issue("here", 1, "task", "2026-01-01T00:00:00Z")])
+        narrow = self.run_next(local, "--narrow").stdout
+        self.assertIn("## Other machines", narrow)
+        self.assertIn("Status: ready", narrow)
+        self.assertIn("Run on / reason: requires desk-b", narrow)
+        self.assertNotRegex(narrow.split("## Ready to Work", 1)[0], r"\*\*[0-9]+\. P")
+        self.assertEqual(self.run_next(local, "--safe").stdout,
+                         self.run_next(local, "--safe", "--narrow").stdout)
+        self.assertEqual(self.run_next(local, "--status").stdout,
+                         self.run_next(local, "--status", "--narrow").stdout)
+
+    def test_narrow_escapes_markdown_in_untrusted_text(self) -> None:
+        local = self.base / "local"
+        row = issue("task", 2, "task", "2026-01-01T00:00:00Z", labels=["[link](bad)"])
+        row["title"] = "Unsafe **title** <script> and `code`"
+        self.create_store(local, ready=[row])
+        result = self.run_next(local, "--narrow").stdout
+        self.assertIn(r"Unsafe \*\*title\*\* \<script\> and \`code\`", result)
+        self.assertIn(r"\[link\](bad)", result)
+
     def test_help_prints_supported_options_without_collecting(self) -> None:
         result = self.run_next(self.base, "--help")
 
         self.assertIn("Usage: next-bd [OPTIONS]", result.stdout)
-        for option in ("--list", "--backlog", "--status", "--in-progress", "--avoid-busy", "--json", "--type=TYPE"):
+        for option in ("--list", "--narrow", "--backlog", "--status", "--in-progress", "--avoid-busy", "--json", "--type=TYPE"):
             self.assertIn(option, result.stdout)
         self.assertEqual(result.stderr, "")
         self.assertEqual(self.recorded_calls(), [])
