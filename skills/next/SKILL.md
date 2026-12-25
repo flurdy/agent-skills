@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * 
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.32.1"
+version: "1.33.0"
 author: "flurdy"
 ---
 
@@ -35,6 +35,8 @@ each workflow's boundaries and all required approvals. Never select a second bea
 ```bash
 /next                    # Show ready beads as a ranked table (same as `list`)
 /next list               # Explicitly render the full ranked table, then ask which to pick
+/next label pi           # Exact, case-sensitive label on ready work
+/next label ~api         # Case-insensitive literal substring of any label
 /next narrow             # Same listing as wrapping entries for narrow screens
 /next backlog            # Same, always including the P4 backlog table
 /next status             # Only in-progress, blocked and deferred tables; no picker
@@ -272,6 +274,7 @@ When invoked:
 2. Parse command argument:
    - `recover <repository>`: Follow [attended recovery](references/dolt-recovery.md);
      do not pass `recover` to `next-bd` or treat it as a bead selector.
+   - `label <query>`: Follow **Label listing** below, including its filtered numbered-pick rules. Do not run the unfiltered list first.
    - `narrow`: Run `next-bd --narrow`; reproduce the complete output verbatim in the visible reply and add the usual picker prompt. See **Narrow listing** below.
    - `backlog`: Run `next-bd --list --backlog` and render it as in Listing Mode
    - `status`: Follow **Status Mode** below; never pick or claim
@@ -574,7 +577,8 @@ Every selection resolves through one command before anything is read or written:
 ```
 
 `<selector>` is a table index (`3`), a bead ID (`mycode-abc`), or a repository-qualified ID
-(`frontend:mycode-abc`). Pass the same `--avoid-busy` or `--type=<type>` options used to
+(`frontend:mycode-abc`). For [label listings](#label-listing), retain the query and both displayed
+identity checks at every numbered step. Pass the same `--avoid-busy` or `--type=<type>` options used to
 render the table so an index resolves against the list the user actually saw. Prefer the
 candidate's own `selector`; when you do pass an index, add `--expect-id <id>` so a list that
 changed since it was rendered fails instead of starting a different bead.
@@ -721,6 +725,40 @@ When listing:
    options so the selection resolves against the list they saw and keeps its owning store.
 
 Listing mode never marks anything `in_progress`. It only selects work once the user replies.
+
+## Label listing
+
+`/next label pi` matches the whole label `pi`, not `Pi` or `pilot`. `/next label ~api` matches
+`API`, `web-api` or `api.v2`. Match **any one label** on a bead, never the title, repository or a
+joined list. The `~` form uses case-insensitive literal substring matching, not regex, globbing,
+typo correction or relevance ranking. Unlabelled beads never match; multiple hits give one row.
+
+Pass one nonempty query as a single shell-quoted argument, including any leading `~`:
+
+```bash
+~/.agents/skills/next/scripts/next-bd --list '--label=~api'
+```
+
+Use the ordinary full listing and picker prompt. Only the numbered ready rows are filtered;
+keep their order, renumber from 1, and preserve diagnostics and all unnumbered context. The
+usual P4 display threshold uses the filtered count. Show zero matches as such, never fall back
+to unfiltered work. A missing query or bare `~` needs a label, not a claim. This is an ordinary
+read-only listing, not a `safe`, `status` or `related` mode. Never use its numbers for safe picks.
+
+For a number, repeat the **original query**, number, displayed ID and displayed Repo (`local`
+outside a workspace) on `resolve`, the normal `handoff` check (including `--check-branches` if
+needed), and `start`. For example, if row 2 was `frontend:web-abc`:
+
+```bash
+~/.agents/skills/next/scripts/next-select resolve 2 '--label=~api' --expect-id web-abc --expect-repo frontend
+~/.agents/skills/next/scripts/next-select handoff 2 '--label=~api' --expect-id web-abc --expect-repo frontend
+~/.agents/skills/next/scripts/next-select start 2 '--label=~api' --expect-id web-abc --expect-repo frontend
+```
+
+Stop on any stale pick (including a different owner with the same ID), show the same filtered
+listing again and ask for a new pick. Never retry the number unfiltered or substitute a direct
+ID. An explicit ID follows normal owner routing. `task`, `bug` and `quick` remain separate,
+unfiltered auto-pick modes.
 
 ## Narrow listing
 

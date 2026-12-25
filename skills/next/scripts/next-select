@@ -250,7 +250,9 @@ def resolve_id(
     return resolution(workspace, owners[0], issue_id), 0
 
 
-def resolve(selector: str, options: list[str], expected_id: str) -> tuple[dict[str, Any], int]:
+def resolve(
+    selector: str, options: list[str], expected_id: str, expected_repo: str = ""
+) -> tuple[dict[str, Any], int]:
     collector = load_collector()
     collector.beads_read_timeout()
     workspace, sources = usable_sources(collector)
@@ -266,12 +268,19 @@ def resolve(selector: str, options: list[str], expected_id: str) -> tuple[dict[s
             resolved, code = resolve_id(
                 collector, workspace, sources, selector, None
             )
-    if code == 0 and expected_id and resolved["id"] != expected_id:
+    if code and not (expected_repo and code == NOT_FOUND_EXIT):
+        return resolved, code
+    expected = expected_id
+    actual = resolved.get("id")
+    if expected_repo:
+        expected = f"{expected_repo}:{expected_id}"
+        actual = None if code else f"{resolved['repository']}:{actual}"
+    if expected and actual != expected:
         return {
             "status": "stale",
             "selector": selector,
-            "expected": expected_id,
-            "actual": resolved["id"],
+            "expected": expected,
+            "actual": actual,
         }, STALE_EXIT
     return resolved, code
 
@@ -328,9 +337,9 @@ def claim_lock(directory: Path, issue_id: str) -> Iterator[None]:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:
+            except BlockingIOError as error:
                 if monotonic() >= deadline:
-                    raise TimeoutError("claim attribution lock timed out")
+                    raise TimeoutError("claim attribution lock timed out") from error
                 sleep(0.05)
         yield
     finally:
@@ -544,7 +553,9 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("selector", nargs="?", default="")
     parser.add_argument("--avoid-busy", action="store_true")
     parser.add_argument("--type", default="")
+    parser.add_argument("--label", action="append", help="replay the listing's exact or ~partial label query")
     parser.add_argument("--expect-id", default="")
+    parser.add_argument("--expect-repo", default="", help="displayed owner of a filtered pick (local outside a workspace)")
     parser.add_argument("--check-branches", action="store_true")
     parser.add_argument("--allow-other-machine", action="store_true",
                         help="explicit tracking override for a known direct-ID machine mismatch")
@@ -557,6 +568,15 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         arguments.selector.isdigit() or arguments.avoid_busy or arguments.type or arguments.expect_id
     ):
         parser.error("related takes only an optional bead ID or repo:id selector")
+    if arguments.label is not None:
+        if arguments.command not in ("resolve", "handoff", "start") or not arguments.selector.isdigit():
+            parser.error("--label requires a numbered resolve, handoff or start")
+        if len(arguments.label) != 1 or not arguments.label[0].removeprefix("~").strip():
+            parser.error("expected one --label=NAME or --label=~TEXT")
+        if not arguments.expect_id or not arguments.expect_repo:
+            parser.error("label picks require --expect-id and --expect-repo")
+    elif arguments.expect_repo:
+        parser.error("--expect-repo requires --label")
     if arguments.allow_other_machine and (arguments.command != "start" or arguments.selector.isdigit()):
         parser.error("--allow-other-machine requires start with a direct bead ID")
     return arguments
@@ -584,8 +604,10 @@ def main(argv: list[str]) -> int:
         options.append("--avoid-busy")
     if arguments.type:
         options.append(f"--type={arguments.type}")
+    if arguments.label:
+        options.append(f"--label={arguments.label[0]}")
 
-    resolved, code = resolve(arguments.selector, options, arguments.expect_id)
+    resolved, code = resolve(arguments.selector, options, arguments.expect_id, arguments.expect_repo)
     if code != 0 or arguments.command == "resolve":
         json.dump(resolved, sys.stdout, separators=(",", ":"))
         sys.stdout.write("\n")

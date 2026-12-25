@@ -24,6 +24,8 @@ Options:
   --safe-json    Read-only candidate/scope packet for the optional in-process Pi helper
   --json         Print ranked candidates as JSON
   --type=TYPE    Include only candidates of the given issue type
+  --label=QUERY  Filter ranked candidates by exact label or ~literal substring
+                 (case-insensitive substring; not for safe, status or related views)
   --help         Show this help and exit
 EOF
 }
@@ -41,6 +43,7 @@ JSON_OUTPUT=false
 SAFE_OUTPUT=false
 SAFE_JSON=false
 TYPE_FILTER=""
+LABEL_FILTER=""
 for arg in "$@"; do
   case "$arg" in
     --list)        FULL_LIST=true ;;
@@ -55,12 +58,27 @@ for arg in "$@"; do
     --safe)        SAFE_OUTPUT=true ;;
     --safe-json)   SAFE_OUTPUT=true; SAFE_JSON=true ;;
     --type=*)      TYPE_FILTER=${arg#--type=} ;;
+    --label|--label=*)
+      query=${arg#--label=}
+      if [[ -n $LABEL_FILTER || $arg == --label || ! ${query#\~} =~ [^[:space:]] ]]; then
+        echo 'next-bd: expected one --label=NAME or --label=~TEXT' >&2
+        exit 2
+      fi
+      LABEL_FILTER=$query
+      ;;
     --help)        usage; exit 0 ;;
   esac
 done
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 collector_args=()
+if [[ -n $LABEL_FILTER ]]; then
+  if "$SAFE_OUTPUT" || "$STATUS_ONLY" || "$RELATED"; then
+    echo 'next-bd: --label is not supported for safe, status or related views' >&2
+    exit 2
+  fi
+  collector_args+=("--label=$LABEL_FILTER")
+fi
 if "$SAFE_OUTPUT"; then
   collector_args+=(--source-scope)
   AVOID_BUSY=false

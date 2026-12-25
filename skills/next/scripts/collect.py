@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -655,12 +656,31 @@ def collect(root: Path, source_scope: bool = False) -> dict[str, Any]:
     return payload
 
 
+def matches_label(issue: dict[str, Any], query: str) -> bool:
+    labels = issue.get("labels") or []
+    if query.startswith("~"):
+        needle = query[1:].casefold()
+        return any(needle in label.casefold() for label in labels)
+    return query in labels
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source-scope", action="store_true")
+    parser.add_argument("--label")
+    args = parser.parse_args()
     try:
-        payload = collect(Path.cwd(), source_scope="--source-scope" in sys.argv[1:])
+        payload = collect(Path.cwd(), source_scope=args.source_scope)
     except ValueError as error:
         print(f"next-bd: {error}", file=sys.stderr)
         return 2
+    if args.label:
+        # Keep the unnumbered backlog and other-machine context intact.
+        payload["ready"] = [
+            issue for issue in payload["ready"]
+            if issue.get("priority") == 4 or not issue["machine_eligibility"]["eligible"]
+            or matches_label(issue, args.label)
+        ]
     json.dump(payload, sys.stdout, separators=(",", ":"))
     sys.stdout.write("\n")
     return 0
