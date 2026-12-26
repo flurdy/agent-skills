@@ -33,9 +33,16 @@ class LabelFilterTest(WorkspaceFixture):
             "broken": {"faults": {"blocked": "error"}},
         })
         for directory in (local, workspace):
-            for query, expected in [("api", ["exact"]), ("~aPI", ["exact", "partial"]),
-                                    ("C++[v.2]*", ["literal"]), ("~++[V.2]*", ["literal"]),
-                                    ("~.*", []), ("missing", [])]:
+            unlabeled = ["api-in-title"] + (["unrelated"] if directory == workspace else [])
+            for query, expected in [
+                ("api", ["exact"]), ("~aPI", ["exact", "partial"]),
+                ("C++[v.2]*", ["literal"]), ("~++[V.2]*", ["literal"]),
+                ("~.*", []), ("missing", []),
+                ("!api", [*unlabeled, "literal", "partial"]),
+                ("!~aPI", [*unlabeled, "literal"]),
+                ("!~++[V.2]*", [*unlabeled, "exact", "partial"]),
+                ("!missing", [*unlabeled, "literal", "exact", "partial"]),
+            ]:
                 with self.subTest(directory=directory, query=query):
                     result = self.run_script(LIST, directory, "--json", f"--label={query}")
                     self.assertEqual([row["id"] for row in json.loads(result.stdout)], expected)
@@ -98,6 +105,33 @@ class LabelFilterTest(WorkspaceFixture):
         updates = [Path(c["directory"]) for c in self.recorded_calls() if c["arguments"][0] == "update"]
         self.assertEqual(updates, [(root / "repos" / "member").resolve()])
 
+    def test_exclusion_pick_rechecks_the_same_query_and_owner(self) -> None:
+        root = self.create_workspace(
+            root_data={"ready": [issue("first", 0, "bug", DATE, labels=["herdr"])]},
+            repositories={"member": {"ready": [issue("chosen", 2, "task", DATE, labels=["ui"])]}},
+        )
+        query = "--label=!~HERDR"
+        pick = ("1", query, "--expect-id", "chosen", "--expect-repo", "member")
+        listing = self.run_script(LIST, root, "--list", query).stdout
+        self.assertIn("| 1 | member | chosen |", listing)
+        resolved = self.run_script(SELECT, root, "resolve", *pick)
+        self.assertEqual(json.loads(resolved.stdout)["repository"], "member")
+
+        fixture = root / "repos" / "member" / ".beads" / "fixture.json"
+        data = json.loads(fixture.read_text())
+        data["ready"][0]["labels"].append("herdr-workbench")
+        fixture.write_text(json.dumps(data))
+        stale = self.run_script(SELECT, root, "start", *pick, check=False)
+        self.assertEqual(stale.returncode, 6, stale.stdout)
+        self.assertFalse(any(c["arguments"][0] in ("comments", "update") for c in self.recorded_calls()))
+
+        data["ready"][0]["labels"].pop()
+        fixture.write_text(json.dumps(data))
+        self.run_script(SELECT, root, "start", *pick)
+        updates = [c for c in self.recorded_calls() if c["arguments"][0] == "update"]
+        self.assertEqual([(Path(c["directory"]), c["arguments"][1]) for c in updates],
+                         [(fixture.parents[1].resolve(), "chosen")])
+
     def test_invalid_filters_and_incompatible_modes_do_not_widen_the_list(self) -> None:
         local = self.base / "local"
         self.create_store(local)
@@ -108,4 +142,11 @@ class LabelFilterTest(WorkspaceFixture):
                 result = self.run_script(LIST, local, *flags, check=False)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("--label", result.stderr)
+        for query in ("!", "!~", "!~ "):
+            with self.subTest(query=query):
+                for script, args in ((LIST, ("--list",)),
+                                     (SELECT, ("start", "1", "--expect-id", "a", "--expect-repo", "local"))):
+                    result = self.run_script(script, local, *args, f"--label={query}", check=False)
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn("--label", result.stderr)
         self.assertEqual(self.recorded_calls(), [])

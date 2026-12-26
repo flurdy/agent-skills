@@ -553,7 +553,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("selector", nargs="?", default="")
     parser.add_argument("--avoid-busy", action="store_true")
     parser.add_argument("--type", default="")
-    parser.add_argument("--label", action="append", help="replay the listing's exact or ~partial label query")
+    parser.add_argument("--label", action="append", help="replay the listing's label query (NAME, ~TEXT, !NAME or !~TEXT)")
     parser.add_argument("--expect-id", default="")
     parser.add_argument("--expect-repo", default="", help="displayed owner of a filtered pick (local outside a workspace)")
     parser.add_argument("--check-branches", action="store_true")
@@ -571,8 +571,8 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     if arguments.label is not None:
         if arguments.command not in ("resolve", "handoff", "start") or not arguments.selector.isdigit():
             parser.error("--label requires a numbered resolve, handoff or start")
-        if len(arguments.label) != 1 or not arguments.label[0].removeprefix("~").strip():
-            parser.error("expected one --label=NAME or --label=~TEXT")
+        if len(arguments.label) != 1 or not arguments.label[0].removeprefix("!").removeprefix("~").strip():
+            parser.error("expected one --label query (NAME, ~TEXT, !NAME or !~TEXT)")
         if not arguments.expect_id or not arguments.expect_repo:
             parser.error("label picks require --expect-id and --expect-repo")
     elif arguments.expect_repo:

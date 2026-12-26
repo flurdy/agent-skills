@@ -25,7 +25,8 @@ Options:
   --json         Print ranked candidates as JSON
   --type=TYPE    Include only candidates of the given issue type
   --label=QUERY  Filter ranked candidates by exact label or ~literal substring
-                 (case-insensitive substring; not for safe, status or related views)
+                 (case-insensitive); prefix with ! to exclude matches.
+                 Not for safe, status or related views.
   --help         Show this help and exit
 EOF
 }
@@ -60,8 +61,9 @@ for arg in "$@"; do
     --type=*)      TYPE_FILTER=${arg#--type=} ;;
     --label|--label=*)
       query=${arg#--label=}
-      if [[ -n $LABEL_FILTER || $arg == --label || ! ${query#\~} =~ [^[:space:]] ]]; then
-        echo 'next-bd: expected one --label=NAME or --label=~TEXT' >&2
+      operand=${query#\!}
+      if [[ -n $LABEL_FILTER || $arg == --label || ! ${operand#\~} =~ [^[:space:]] ]]; then
+        echo 'next-bd: expected one --label query (NAME, ~TEXT, !NAME or !~TEXT)' >&2
         exit 2
       fi
       LABEL_FILTER=$query

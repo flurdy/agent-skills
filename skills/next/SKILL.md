@@ -7,7 +7,7 @@ allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * 
 model-tier: economy
 model: sonnet
 effort: high
-version: "1.33.0"
+version: "1.34.0"
 author: "flurdy"
 ---
 
@@ -37,6 +37,8 @@ each workflow's boundaries and all required approvals. Never select a second bea
 /next list               # Explicitly render the full ranked table, then ask which to pick
 /next label pi           # Exact, case-sensitive label on ready work
 /next label ~api         # Case-insensitive literal substring of any label
+/next label !pi          # Exclude beads with the exact pi label
+/next label !~herdr      # Exclude beads with any label containing herdr, ignoring case
 /next narrow             # Same listing as wrapping entries for narrow screens
 /next backlog            # Same, always including the P4 backlog table
 /next status             # Only in-progress, blocked and deferred tables; no picker
@@ -728,21 +730,28 @@ Listing mode never marks anything `in_progress`. It only selects work once the u
 
 ## Label listing
 
-`/next label pi` matches the whole label `pi`, not `Pi` or `pilot`. `/next label ~api` matches
-`API`, `web-api` or `api.v2`. Match **any one label** on a bead, never the title, repository or a
-joined list. The `~` form uses case-insensitive literal substring matching, not regex, globbing,
-typo correction or relevance ranking. Unlabelled beads never match; multiple hits give one row.
+| Command | Shows ready beads that… |
+| --- | --- |
+| `/next label pi` | have the exact label `pi`, not `Pi` or `pilot` |
+| `/next label ~api` | have a label containing `api`, ignoring case (e.g. `API` or `web-api`) |
+| `/next label !pi` | do not have the exact label `pi` |
+| `/next label !~herdr` | have no label containing `herdr`, ignoring case |
 
-Pass one nonempty query as a single shell-quoted argument, including any leading `~`:
+Match labels only, never the title, repository or a joined list. Substring matches are literal,
+not regex, globbing, typo correction or relevance ranking. A single matching label is enough to
+exclude a bead in `!` mode, even if its other labels do not match. Unlabelled beads are retained by
+exclusions and omitted by inclusion filters. Multiple hits give one row.
+
+Pass one nonempty query as a single shell-quoted argument, including any leading `!` or `~`:
 
 ```bash
-~/.agents/skills/next/scripts/next-bd --list '--label=~api'
+~/.agents/skills/next/scripts/next-bd --list '--label=!~herdr'
 ```
 
 Use the ordinary full listing and picker prompt. Only the numbered ready rows are filtered;
 keep their order, renumber from 1, and preserve diagnostics and all unnumbered context. The
 usual P4 display threshold uses the filtered count. Show zero matches as such, never fall back
-to unfiltered work. A missing query or bare `~` needs a label, not a claim. This is an ordinary
+to unfiltered work. An empty query or bare `!`, `~` or `!~` needs a label, not a claim. This is an ordinary
 read-only listing, not a `safe`, `status` or `related` mode. Never use its numbers for safe picks.
 
 For a number, repeat the **original query**, number, displayed ID and displayed Repo (`local`

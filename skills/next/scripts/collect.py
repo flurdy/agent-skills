@@ -658,10 +658,14 @@ def collect(root: Path, source_scope: bool = False) -> dict[str, Any]:
 
 def matches_label(issue: dict[str, Any], query: str) -> bool:
     labels = issue.get("labels") or []
+    exclude = query.startswith("!")
+    query = query.removeprefix("!")
     if query.startswith("~"):
         needle = query[1:].casefold()
-        return any(needle in label.casefold() for label in labels)
-    return query in labels
+        matched = any(needle in label.casefold() for label in labels)
+    else:
+        matched = query in labels
+    return not matched if exclude else matched
 
 
 def main() -> int:
