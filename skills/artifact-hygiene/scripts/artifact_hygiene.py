@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import hashlib
 import io
@@ -26,7 +27,7 @@ from typing import Any, Iterable, Iterator
 from urllib.parse import urlsplit
 
 SCHEMA_VERSION = "artifact-hygiene/v2"
-HELPER_VERSION = "0.7.0-poc"
+HELPER_VERSION = "0.8.0-poc"
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 GITLEAKS_CONFIG = SKILL_ROOT / "references" / "gitleaks.toml"
@@ -109,6 +110,22 @@ GENERIC_BEAD_REMEDIATION = (
     "git config --local --add artifactHygiene.beadPrefixes <prefix> so they block."
 )
 HUNK_HEADER = re.compile(rb"@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@(?:[ \n]|$)")
+SEALED_OVERRIDE = "sealed-secret-ciphertext"
+SEALED_RSA_KEY_BYTES = {256, 384, 512, 1024}
+SEALED_GCM_TAG_BYTES = 16
+# Bytes YAML forbids or that some parsers treat as extra line breaks.
+YAML_AMBIGUOUS_TEXT = re.compile(
+    "\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]"
+)
+YAML_DOCUMENT_MARKER = re.compile(rb"(?:---|\.\.\.)(?=[ \t]|$)")
+YAML_BARE_MARKER = re.compile(rb"(?:---|\.\.\.)(?: +#.*)? *")
+YAML_ENTRY = re.compile(
+    rb" *(?P<quote>[\"']?)(?P<key>[A-Za-z0-9_./][A-Za-z0-9_./-]*)(?P=quote):"
+    rb"(?: +(?P<value>[|>][+-]?"
+    rb"|\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'|\{\}|\[\]"
+    rb"|[^\s?:,\[\]{}#&*!|>'\"%@`-](?:[^\s:]|:(?=\S)| +(?=[^\s#]))*))?"
+    rb"(?: +#.*)? *"
+)
 BEAD_CONFIG_PREFIX = re.compile(
     rb"^[ \t]*issue-prefix[ \t]*:[ \t]*\"?([a-z][a-z0-9-]{0,31})\"?[ \t]*$", re.MULTILINE
 )
@@ -463,13 +480,12 @@ class LineProvenance:
         if self.base is None or not segment.strip():
             return False
         if path not in self.contents:
-            blob = self.read_base_blob(path)
+            blob = self.read_blob(f"{self.base}:{path}")
             self.contents[path] = None if blob is None else b"\n" + blob + b"\n"
         content = self.contents[path]
         return content is not None and b"\n" + segment + b"\n" in content
 
-    def read_base_blob(self, path: str) -> bytes | None:
-        spec = f"{self.base}:{path}"
+    def read_blob(self, spec: str) -> bytes | None:
         try:
             size_result = git(
                 self.runner, self.repository, "cat-file", "-s", spec, allowed_returncodes=(0, 128)
@@ -491,25 +507,59 @@ class LineProvenance:
 
 @dataclass
 class ContentOrigin:
-    """Identity of a scanned buffer: maps its lines to file lines and to
-    already-published state."""
+    """Identity of a scanned buffer: maps its lines to file lines, to
+    already-published state and to SealedSecret ciphertext."""
 
     path: str
     data: bytes
     provenance: LineProvenance
     line_map: tuple[int, ...] | None = None
+    object_id: str | None = None
     lines: list[bytes] | None = field(default=None, init=False, repr=False)
+    sealed: dict[int, tuple[int, int]] | None = field(default=None, init=False, repr=False)
+
+    def segment(self, start: int, end: int | None) -> list[bytes]:
+        if self.lines is None:
+            self.lines = self.data.split(b"\n")
+        return self.lines[start - 1 : max(start, end or start)]
 
     def locate(self, start: int | None, end: int | None = None) -> tuple[int | None, bool]:
         if start is None:
             return None, False
-        if self.lines is None:
-            self.lines = self.data.split(b"\n")
-        segment = b"\n".join(self.lines[start - 1 : max(start, end or start)])
-        published = self.provenance.covers(self.path, segment)
+        published = self.provenance.covers(self.path, b"\n".join(self.segment(start, end)))
         if self.line_map is None:
             return start, published
         return (self.line_map[start - 1] if start <= len(self.line_map) else None), published
+
+    def sealed_spans(self) -> dict[int, tuple[int, int]]:
+        """Sealed values by scanned line. Added history lines are only a fragment, so
+        their structure comes from the whole file at that commit."""
+        if self.sealed is None:
+            if self.line_map is None:
+                self.sealed = sealed_value_spans(self.data)
+            else:
+                self.sealed = {}
+                blob = self.provenance.read_blob(self.object_id) if self.object_id else None
+                spans = sealed_value_spans(blob) if blob is not None else {}
+                file_lines = blob.split(b"\n") if spans else []
+                for line, file_line in enumerate(self.line_map, 1):
+                    if file_line in spans and self.segment(line, None) == [file_lines[file_line - 1]]:
+                        self.sealed[line] = spans[file_line]
+        return self.sealed
+
+    def is_sealed(self, start: int | None, end: int | None, secret: Any) -> bool:
+        """Whether every occurrence of the secret on its reported lines is ciphertext."""
+        if start is None or not isinstance(secret, str) or not secret:
+            return False
+        needle = re.compile(re.escape(secret.encode("utf-8")))
+        found = False
+        for line, text in enumerate(self.segment(start, end), start):
+            for match in needle.finditer(text):
+                value_start, value_end = self.sealed_spans().get(line, (0, 0))
+                if not value_start <= match.start() < match.end() <= value_end:
+                    return False
+                found = True
+        return found
 
 
 @dataclass
@@ -518,9 +568,35 @@ class FindingCollector:
     items: list[dict[str, Any]] = field(default_factory=list)
     suppressed: list[dict[str, Any]] = field(default_factory=list)
     occurrence_ids: set[str] = field(default_factory=set)
+    sealed: dict[tuple[str, str, str, str], set[int]] = field(default_factory=dict)
+
+    def add_sealed(self, location: dict[str, Any], coverage: Coverage) -> bool:
+        key = (
+            location["source"], location["path"], location["commit"] or "", location.get("blobId", "")
+        )
+        if key not in self.sealed and len(self.sealed) >= MAX_FINDINGS:
+            coverage.limited("finding-limit")
+            return False
+        self.sealed.setdefault(key, set()).add(location["line"])
+        return True
+
+    def sealed_report(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "location": {
+                    "source": source, "path": path, "commit": commit or None, "blobId": blob or None,
+                },
+                "values": len(lines),
+            }
+            for (source, path, commit, blob), lines in sorted(self.sealed.items())
+        ]
 
     def add(self, additions: list[dict[str, Any]], coverage: Coverage) -> bool:
         for item in additions:
+            if item["policy"]["override"] == SEALED_OVERRIDE:
+                if not self.add_sealed(item["location"], coverage):
+                    return False
+                continue
             occurrence_id_value = item["occurrenceId"]
             if occurrence_id_value in self.occurrence_ids:
                 continue
@@ -1308,24 +1384,27 @@ def parse_scanner_findings(
         )
         rule = normalized_rule(record.get("RuleID"))
         line = normalized_line(record.get("StartLine"))
-        published = False
+        published = sealed = False
         if origin is not None:
-            line, published = origin.locate(line, normalized_line(record.get("EndLine")))
-        results.append(
-            finding(
-                category="secret",
-                detector=f"gitleaks.{rule}",
-                severity="high",
-                confidence="high",
-                source=source,
-                path=path,
-                line=line,
-                commit=commit,
-                field_name=field_name,
-                allow_id=secret_allow_id(rule, record.get("Secret")),
-                publication="already-published" if published else None,
-            )
+            end_line = normalized_line(record.get("EndLine"))
+            sealed = origin.is_sealed(line, end_line, record.get("Secret"))
+            line, published = origin.locate(line, end_line)
+        item = finding(
+            category="secret",
+            detector=f"gitleaks.{rule}",
+            severity="high",
+            confidence="high",
+            source=source,
+            path=path,
+            line=line,
+            commit=commit,
+            field_name=field_name,
+            allow_id=secret_allow_id(rule, record.get("Secret")),
+            publication="already-published" if published else None,
         )
+        if sealed:
+            item["policy"]["override"] = SEALED_OVERRIDE
+        results.append(item)
     return results
 
 
@@ -1544,6 +1623,105 @@ def beads_attribution_email_spans(data: bytes) -> frozenset[tuple[int, int]]:
             spans.add((offset + value_start, offset + value_start + len(value_bytes)))
         offset += len(raw_line)
     return frozenset(spans)
+
+
+def is_sealed_envelope(value: bytes) -> bool:
+    """Shape of kubeseal's hybrid format: a 2-byte key length, the RSA-wrapped session
+    key, then AES-GCM ciphertext. This cannot prove that the value is encrypted."""
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except ValueError:
+        return False
+    key_bytes = int.from_bytes(raw[:2], "big")
+    return (
+        base64.b64encode(raw) == value
+        and key_bytes in SEALED_RSA_KEY_BYTES
+        and len(raw) >= 2 + key_bytes + SEALED_GCM_TAG_BYTES
+    )
+
+
+def sealed_document_spans(lines: list[bytes], first_line: int) -> dict[int, tuple[int, int]]:
+    """Sealed values of one YAML document, or nothing unless every line is understood.
+
+    Only plain nested block mappings with single-line or block scalars are read. Anything
+    else, including duplicate keys, could change what a value belongs to."""
+    spans: dict[int, tuple[int, int]] = {}
+    top_level: dict[bytes, bytes] = {}
+    mappings: list[tuple[int, tuple[bytes, ...], set[bytes]]] = [(0, (), set())]
+    parent: tuple[bytes, ...] | None = None  # last key without a value; it may open a mapping
+    scalar_indent: int | None = None  # indent of the key that owns the open block scalar
+    content_indent = 0
+    content_started = False
+    for number, line in enumerate(lines, first_line):
+        text = line.lstrip(b" ")
+        indent = len(line) - len(text)
+        if scalar_indent is not None:
+            if not text:
+                if not content_started:
+                    content_indent = max(content_indent, indent)
+                continue
+            if indent > scalar_indent:
+                if indent < content_indent:
+                    return {}
+                if not content_started:
+                    content_indent, content_started = indent, True
+                continue
+            scalar_indent = None
+        if not text or text.startswith(b"#"):
+            continue
+        entry = YAML_ENTRY.fullmatch(line)
+        if entry is None:
+            return {}
+        if indent > mappings[-1][0]:
+            if parent is None:
+                return {}
+            mappings.append((indent, parent, set()))
+        while indent < mappings[-1][0]:
+            mappings.pop()
+        mapping_indent, prefix, keys = mappings[-1]
+        if indent != mapping_indent or entry["key"] in keys:
+            return {}
+        keys.add(entry["key"])
+        path = (*prefix, entry["key"])
+        value = entry["value"]
+        parent = path if value is None else None
+        if value is None:
+            continue
+        if value[:1] in (b"|", b">"):
+            scalar_indent, content_indent, content_started = indent, 0, False
+            continue
+        start, end = entry.span("value")
+        if value[:1] in (b'"', b"'"):
+            start, end = start + 1, end - 1
+        if len(path) == 1:
+            top_level[path[0]] = line[start:end]
+        elif path[:-1] == (b"spec", b"encryptedData") and is_sealed_envelope(line[start:end]):
+            spans[number] = (start, end)
+    if (top_level.get(b"apiVersion"), top_level.get(b"kind")) != (
+        b"bitnami.com/v1alpha1", b"SealedSecret"
+    ):
+        return {}
+    return spans
+
+
+def sealed_value_spans(data: bytes) -> dict[int, tuple[int, int]]:
+    """Byte span of each SealedSecret ciphertext value by 1-based line."""
+    if b"SealedSecret" not in data:
+        return {}
+    try:
+        if YAML_AMBIGUOUS_TEXT.search(data.decode("utf-8")):
+            return {}
+    except UnicodeDecodeError:
+        return {}
+    lines = [line.removesuffix(b"\r") for line in data.split(b"\n")]
+    spans: dict[int, tuple[int, int]] = {}
+    start, readable = 0, True
+    for index, line in enumerate([*lines, b"---"]):
+        if YAML_DOCUMENT_MARKER.match(line):
+            if readable:
+                spans.update(sealed_document_spans(lines[start:index], start + 1))
+            start, readable = index + 1, YAML_BARE_MARKER.fullmatch(line) is not None
+    return spans
 
 
 def workflow_action_email_spans(
@@ -2025,7 +2203,7 @@ def added_patch_content(patch: bytes) -> tuple[bytes, tuple[int, ...]]:
 def history_content(
     runner: BoundedRunner, repository: Path, commit: str,
     changes: list[tuple[str, str, str, str]], coverage: Coverage, size_policy: SizePolicy,
-) -> Iterator[tuple[str, bytes, tuple[int, ...] | None]]:
+) -> Iterator[tuple[str, str, bytes, tuple[int, ...] | None]]:
     # Group merge-parent changes before generating a combined per-path patch.
     by_path: dict[str, list[tuple[str, str, str]]] = {}
     for path, old, new, mode in changes:
@@ -2051,7 +2229,7 @@ def history_content(
         else:
             content, line_map = added_patch_content(commit_patch(runner, repository, commit, path))
         if b"\0" not in content:
-            yield path, content, line_map
+            yield path, new, content, line_map
 
 
 def scan_history_records(
@@ -2139,7 +2317,7 @@ def scan_history_records(
             break
         while True:
             try:
-                path, patch, line_map = next(contents)
+                path, object_id, patch, line_map = next(contents)
             except StopIteration:
                 break
             except AuditError as error:
@@ -2152,7 +2330,7 @@ def scan_history_records(
                 coverage.partial("byte-limit")
                 break
             total_bytes += len(patch)
-            origin = ContentOrigin(path, patch, provenance, line_map)
+            origin = ContentOrigin(path, patch, provenance, line_map, object_id)
             if not collector.add(
                 detect_non_secret(
                     patch,
@@ -2400,6 +2578,7 @@ def scan(
                 item["detector"],
             ),
         ),
+        "sealedCiphertext": collector.sealed_report(),
         "summary": summarize_findings(
             ordered_findings,
             suppressed_count=len(collector.suppressed),
@@ -2443,6 +2622,7 @@ def failed_payload(code: str) -> dict[str, Any]:
         "sizeDecisions": [],
         "findings": [],
         "suppressed": [],
+        "sealedCiphertext": [],
         "summary": {
             "critical": 0,
             "high": 0,

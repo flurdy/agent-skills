@@ -5,7 +5,7 @@ allowed-tools: "Bash(~/.agents/skills/artifact-hygiene/scripts/artifact_hygiene.
 model-tier: economy
 model: sonnet
 effort: high
-version: "0.8.0"
+version: "0.9.0"
 author: "flurdy"
 ---
 
@@ -137,6 +137,36 @@ the key produces a new finding. Matching findings remain visible under `suppress
 Only valid IDs from clone-local Git configuration are honored; repository files, environment variables,
 global Git configuration, paths, and scanner rule names cannot grant this allowance. The helper hashes
 the scanner match in private process memory and never emits the raw value.
+
+## SealedSecret ciphertext
+
+Bitnami SealedSecret values are encrypted for one cluster and committed by design, so they are
+reported separately instead of blocking. The rule is built in, structural and never looks at file
+names; no repository file or setting can widen it. A secret match is recognised only when, on every
+reported line where it occurs, it lies wholly inside a value that is:
+
+- directly under `spec.encryptedData` in a YAML document whose top level has
+  `apiVersion: bitnami.com/v1alpha1` and `kind: SealedSecret`; and
+- strict base64 in kubeseal's envelope shape: a 2-byte big-endian key length of 256, 384, 512 or
+  1024 bytes (RSA 2048 to 8192), that many wrapped-key bytes, then at least a 16-byte GCM tag.
+
+This is a shape check. It cannot prove that a value is encrypted, so forged bytes in that exact shape
+would also be recognised.
+
+Documents are read with a strict subset of YAML: nested block mappings with single-line plain or quoted
+scalars, block scalars, empty `{}`/`[]`, comments and blank lines. Anything else leaves that whole
+document reportable, including sequences, flow mappings, tags, anchors, merge or duplicate keys, tabs,
+multi-line plain or quoted scalars, templating, JSON manifests and unusual line breaks. Each document in
+a multi-document file is judged alone, so matches in its siblings still block. So do matches in
+`spec.template`, annotations, comments and key names.
+
+History patches contain only added lines, so the structure comes from the full file at that commit,
+read only when a match needs it and within the same size limit and deadline. If the file cannot be read
+or a line does not agree with it, the finding stays.
+
+`sealedCiphertext` lists each file with its source, commit, blob ID and number of recognised `values`,
+never the ciphertext. It is capped at 2,000 entries, with overflow reported as partial. Recognised values
+are not findings and do not affect the verdict.
 
 ## Oversized blobs
 
@@ -271,10 +301,12 @@ Render coverage before findings:
    token, and remediation supplied by the helper. Show `location.publication`. An advisory does not mean the content was verified harmless.
 4. Report any `suppressed` count and state that clone-local fingerprint allowances were applied; use
    only normalized fields and never attempt to recover the matched value.
-5. Render `sizeDecisions`, including every `skipped-by-policy` entry and its reason/blob ID. For
+5. List every `sealedCiphertext` file with its source and `values` count. Describe them as recognised
+   by shape, not as verified encrypted.
+6. Render `sizeDecisions`, including every `skipped-by-policy` entry and its reason/blob ID. For
    denied entries, name the file and show the exact clone-local override supplied by the helper;
    never apply it automatically or describe skipped content as scanned.
-6. If status is partial or failed, name the unavailable coverage and stop short of publication
+7. If status is partial or failed, name the unavailable coverage and stop short of publication
    assurance.
 
 Never recover raw evidence by reading a reported file, commit, scanner output, temporary file, or

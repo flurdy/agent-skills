@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -171,6 +173,45 @@ def make_noop_gitleaks(directory: Path) -> Path:
     )
     executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
     return executable
+
+
+def make_line_gitleaks(directory: Path) -> Path:
+    """Report long base64 tokens and access keys on their real lines, like Gitleaks."""
+    add_command_links(directory)
+    executable = directory / "gitleaks"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import json, re, sys\n"
+        "if sys.argv[1:2] == ['version']:\n"
+        "    print('8.30.1')\n"
+        "    raise SystemExit(0)\n"
+        "token = re.compile(r'AKIA[A-Z0-9]{16}(?![A-Za-z0-9+/=])|[A-Za-z0-9+/]{60,}={0,2}')\n"
+        "text = sys.stdin.buffer.read().decode('utf-8', 'replace')\n"
+        "found = [{'RuleID': 'line-secret', 'StartLine': number, 'EndLine': number,\n"
+        "          'Secret': match.group(), 'Match': match.group()}\n"
+        "         for number, line in enumerate(text.split('\\n'), 1) for match in token.finditer(line)]\n"
+        "print(json.dumps(found))\n"
+        "raise SystemExit(1 if found else 0)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
+    return executable
+
+
+def sealed_value(seed: str, key_bytes: int = 256, sealed_bytes: int = 40) -> str:
+    """Synthetic bytes in kubeseal's envelope shape; nothing is encrypted."""
+    body = hashlib.shake_256(seed.encode()).digest(key_bytes + sealed_bytes)
+    return base64.b64encode(key_bytes.to_bytes(2, "big") + body).decode("ascii")
+
+
+def sealed_manifest(values: dict[str, str], *, note: str = "synthetic", template: str = "") -> str:
+    entries = "".join(f"    {key}: {value}\n" for key, value in values.items())
+    return (
+        "---\napiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nmetadata:\n"
+        f"  name: fixture\n  annotations:\n    note: {note}\n"
+        f"spec:\n  encryptedData:\n{entries}"
+        f"  template:\n    metadata:\n      name: fixture\n{template}"
+    )
 
 
 class ArtifactHygieneCliTests(unittest.TestCase):
@@ -3163,6 +3204,244 @@ class ArtifactHygieneCliTests(unittest.TestCase):
         )
         self.assertNotIn(access_key, completed.stdout)
         self.assertNotIn(branch_key, completed.stdout)
+
+    def audit_sealed(self, scanner: Path | None = None) -> dict:
+        if scanner is None:
+            directory = Path(self.temporary.name) / "line-bin"
+            scanner = directory / "gitleaks"
+            if not scanner.exists():
+                make_line_gitleaks(directory)
+        completed = self.run_audit(scanner=scanner)
+        self.assertEqual(completed.returncode, 0, completed.stdout)
+        self.assertEqual(completed.stderr, "")
+        return json.loads(completed.stdout)
+
+    def secret_locations(self, payload: dict) -> list[tuple[str, str, int]]:
+        return sorted(
+            (item["location"]["source"], item["location"]["path"], item["location"]["line"])
+            for item in payload["findings"] if item["category"] == "secret"
+        )
+
+    def sealed_files(self, payload: dict) -> list[tuple[str, str, int]]:
+        return sorted(
+            (item["location"]["source"], item["location"]["path"], item["values"])
+            for item in payload["sealedCiphertext"]
+        )
+
+    def start_branch(self) -> None:
+        self.repository.write("base.txt", "clean\n")
+        self.repository.commit_all("base")
+        self.repository.mark_base()
+
+    def test_sealed_ciphertext_is_reported_but_never_blocks(self) -> None:
+        self.start_branch()
+        path = "apps/credentials.yaml"
+        first, second, staged = (sealed_value(seed) for seed in ("first", "second", "staged"))
+        original = sealed_manifest({"api-token": first, "tls.key": second})
+        self.repository.write(path, original)
+        self.repository.commit_all("add sealed values")
+        resealed = sealed_value("resealed", key_bytes=512)
+        current = sealed_manifest({"api-token": resealed, "tls.key": second})
+        self.repository.write(path, current)
+        self.repository.commit_all("reseal one value")
+        self.repository.write(path, sealed_manifest({"api-token": staged, "tls.key": second}))
+        self.repository.run("add", path)
+        self.repository.write(path, current)
+
+        payload = self.audit_sealed()
+
+        self.assertEqual((payload["status"], payload["verdict"]), ("complete", "clean"))
+        self.assertEqual(payload["findings"], [])
+        self.assertEqual(self.sealed_files(payload), [
+            ("branch-history", path, 1), ("branch-history", path, 2),
+            ("working-tree", path, 2), ("working-tree", path, 2),
+        ])
+        serialized = json.dumps(payload)
+        for value in (first, second, staged, resealed):
+            self.assertNotIn(value, serialized)
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks is not installed")
+    def test_real_gitleaks_reports_are_matched_to_sealed_values(self) -> None:
+        self.start_branch()
+        values = {f"api-token-{index}": sealed_value(f"real-{index}") for index in range(8)}
+        self.repository.write("sealed.yaml", sealed_manifest(values))
+        self.repository.commit_all("add sealed values")
+        ordinary = sealed_manifest(values).replace("kind: SealedSecret", "kind: Secret")
+        scanner = self.real_scanner("sealed-real-bin")
+
+        payload = self.audit_sealed(scanner)
+
+        self.assertEqual((payload["verdict"], payload["findings"]), ("clean", []))
+        recognised = {source: count for source, _, count in self.sealed_files(payload)}
+        self.assertEqual(set(recognised), {"working-tree", "branch-history"})
+        self.repository.write("sealed.yaml", ordinary)
+        payload = self.audit_sealed(scanner)
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(len(self.secret_locations(payload)), recognised["working-tree"])
+
+    def test_only_encrypted_values_of_a_sealed_secret_are_exempt(self) -> None:
+        self.start_branch()
+        value, other = sealed_value("value"), sealed_value("other")
+        key = "".join(("AKIA", "ABCDEFGHIJKLMNOP"))
+        plaintext = base64.b64encode(hashlib.shake_256(b"plain").digest(300)).decode()
+        valid = sealed_manifest({"token": value})
+        cases = {
+            "annotation.yaml": (sealed_manifest({"token": value}, note=other), 7),
+            "template.yaml": (sealed_manifest(
+                {"token": value}, template=f"    data:\n      token: {other}\n"), 15),
+            "block-template.yaml": (sealed_manifest(
+                {"token": value},
+                template=f"    data:\n      conf: |\n        spec:\n          encryptedData:\n            token: {other}\n"), 18),
+            "comment.yaml": (valid.replace(value, f"{value} # {key}"), 10),
+            "key-name.yaml": (sealed_manifest({key: value}), 10),
+            "plaintext.yaml": (sealed_manifest({"token": plaintext}), 10),
+            "access-key.yaml": (sealed_manifest({"token": key}), 10),
+            "sealed-ordinary.yaml": (f"apiVersion: v1\nkind: Secret\ndata:\n  token: {value}\n", 4),
+            "sibling.yaml": (valid + f"---\napiVersion: v1\nkind: Secret\ndata:\n  token: {other}\n", 18),
+        }
+        for path, (content, _) in cases.items():
+            self.repository.write(path, content)
+        self.repository.commit_all("add controls")
+
+        payload = self.audit_sealed()
+
+        self.assertEqual(payload["verdict"], "block")
+        expected = sorted((source, path, line) for path, (_, line) in cases.items()
+                          for source in ("branch-history", "working-tree"))
+        self.assertEqual(self.secret_locations(payload), expected)
+        self.assertTrue(all(item["policy"]["grade"] == "block" for item in payload["findings"]))
+
+    def test_history_context_comes_from_the_commit_that_added_the_line(self) -> None:
+        self.start_branch()
+        sealed = sealed_manifest({"token": sealed_value("value")})
+        self.repository.write("manifest.yaml", sealed.replace("SealedSecret", "ConfigMap"))
+        self.repository.commit_all("wrong kind")
+        self.repository.write("manifest.yaml", sealed)
+        self.repository.commit_all("right kind")
+
+        payload = self.audit_sealed()
+
+        self.assertEqual(payload["verdict"], "block")
+        self.assertEqual(self.secret_locations(payload), [("branch-history", "manifest.yaml", 10)])
+        self.assertEqual(self.sealed_files(payload), [("working-tree", "manifest.yaml", 1)])
+
+    def test_unavailable_history_context_keeps_the_finding(self) -> None:
+        self.start_branch()
+        self.repository.write("manifest.yaml", sealed_manifest({"token": sealed_value("value")}))
+        self.repository.commit_all("add sealed value")
+        helper = load_helper_module()
+        scanner = make_line_gitleaks(Path(self.temporary.name) / "context-bin")
+
+        with mock.patch.object(helper.LineProvenance, "read_blob", return_value=None):
+            payload, code = helper.scan(self.repository.root, None, str(scanner), time.monotonic() + 20)
+
+        self.assertEqual((code, payload["verdict"]), (0, "block"))
+        self.assertEqual(self.secret_locations(payload), [("branch-history", "manifest.yaml", 10)])
+
+        def expired(_provenance, _spec):
+            raise helper.AuditError("command-timeout")
+
+        with mock.patch.object(helper.LineProvenance, "read_blob", expired):
+            payload, code = helper.scan(self.repository.root, None, str(scanner), time.monotonic() + 20)
+        self.assertEqual((code, payload["verdict"]), (2, "block"))
+        history = next(item for item in payload["coverage"] if item["source"] == "branch-history")
+        self.assertEqual(history["errors"], ["deadline-exceeded"])
+
+    def test_sealed_file_list_is_bounded(self) -> None:
+        self.start_branch()
+        for index in range(3):
+            self.repository.write(f"sealed-{index}.yaml", sealed_manifest({"token": sealed_value(str(index))}))
+        helper = load_helper_module()
+        scanner = make_line_gitleaks(Path(self.temporary.name) / "bounded-bin")
+        with mock.patch.object(helper, "MAX_FINDINGS", 2):
+            payload, code = helper.scan(self.repository.root, None, str(scanner), time.monotonic() + 20)
+        self.assertEqual((code, payload["verdict"], len(payload["sealedCiphertext"])), (2, "block", 2))
+
+    def test_sealed_value_spans_accept_equivalent_layouts(self) -> None:
+        spans = load_helper_module().sealed_value_spans
+        value = sealed_value("value")
+        plain = sealed_manifest({"token": value})
+        block = "    data:\n      conf: |\n        # note\n\n        a: 'b\n      other: >-\n        text\n"
+        layouts = {
+            "plain": plain,
+            "windows line endings": plain.replace("\n", "\r\n"),
+            "double quoted": plain.replace(value, f'"{value}"'),
+            "single quoted": plain.replace(value, f"'{value}'"),
+            "trailing comment": plain.replace(value, f"{value}  # resealed"),
+            "no start marker or final newline": plain.removeprefix("---\n").removesuffix("\n"),
+            "block scalars in the template": sealed_manifest({"token": value}, template=block),
+            "comments and blank lines": plain.replace("spec:\n", "\n# note\nspec: # note\n\n      # note\n"),
+            "empty collections": plain + "status: {}\n",
+            "after an unsupported document": "items:\n- one\n" + plain,
+            "before an unsupported document": plain + "---\n{{ template }}\n",
+        }
+        for name, content in layouts.items():
+            with self.subTest(layout=name):
+                data = content.encode()
+                found = spans(data)
+                self.assertEqual(len(found), 1)
+                ((line, (start, end)),) = found.items()
+                self.assertEqual(data.split(b"\n")[line - 1][start:end], value.encode())
+
+    def test_sealed_value_spans_reject_unproven_documents(self) -> None:
+        spans = load_helper_module().sealed_value_spans
+        value = sealed_value("value")
+        plain = sealed_manifest({"token": value})
+        self.assertEqual(len(spans(plain.encode())), 1)
+        documents = {
+            "other api group": plain.replace("bitnami.com/v1alpha1", "example.com/v1alpha1"),
+            "other kind": plain.replace("SealedSecret", "SealedSecretList"),
+            "missing kind": plain.replace("kind: SealedSecret\n", "# kind: SealedSecret\n"),
+            "nested manifest": "".join(f"  {line}\n" for line in plain.splitlines()[1:]),
+            "duplicate kind": plain + "kind: SealedSecret\n",
+            "duplicate quoted key": plain + "\"kind\": SealedSecret\n",
+            "duplicate spec": plain + "spec: {}\n",
+            "sequence": plain.replace("metadata:\n  name", "metadata:\n  finalizers:\n  - a\n  name", 1),
+            "flow mapping": plain.replace("note: synthetic", "note: {a: b}"),
+            "tag": plain.replace("kind: ", "kind: !!str "),
+            "anchor": plain.replace("token: ", "token: &a "),
+            "merge key": plain.replace("    token:", "    <<: *a\n    token:"),
+            "tab indentation": plain.replace("    note", "\tnote"),
+            "open quote": plain.replace("note: synthetic", 'note: "synthetic'),
+            "multi-line plain scalar": plain.replace("note: synthetic", "note: synthetic\n      text"),
+            "child of a scalar": plain.replace("note: synthetic", "note: synthetic\n      a: b"),
+            "misaligned sibling": plain.replace("    note: synthetic", "    note: synthetic\n   a: b"),
+            "misaligned block scalar": plain.replace("note: synthetic", "note: |\n          a\n      b"),
+            "templating": plain.replace("spec:", "{{ if .Values.on }}\nspec:"),
+            "content after the marker": plain.replace("---\n", "--- !example\n", 1),
+            "directive": plain.replace("---\n", "%YAML 1.2\n", 1),
+            "lone carriage return": plain.replace("note: synthetic", "note: a\rb"),
+            "unicode line break": plain.replace("note: synthetic", "note: a\u2028b"),
+            "control character": plain.replace("note: synthetic", "note: a\x01b"),
+            "value on the next line": plain.replace(f"token: {value}", f"token:\n      {value}"),
+            "block scalar value": plain.replace(f"token: {value}", f"token: |\n      {value}"),
+            "nested value": plain.replace(f"token: {value}", f"group:\n      token: {value}"),
+        }
+        for name, content in documents.items():
+            with self.subTest(document=name):
+                self.assertNotEqual(content, plain)
+                self.assertEqual(spans(content.encode()), {})
+        self.assertEqual(spans(plain.replace("synthetic", "caf\u00e9").encode("latin-1")), {})
+
+    def test_sealed_envelope_shape_is_strict(self) -> None:
+        sealed = load_helper_module().is_sealed_envelope
+        for size in (256, 384, 512, 1024):
+            self.assertTrue(sealed(sealed_value("value", key_bytes=size, sealed_bytes=16).encode()))
+        value = sealed_value("value", sealed_bytes=17)
+        self.assertTrue(sealed(value.encode()))
+        raw = base64.b64decode(value)
+        for name, rejected in {
+            "empty": b"",
+            "short ciphertext": sealed_value("value", sealed_bytes=15).encode(),
+            "unusual key size": sealed_value("value", key_bytes=300).encode(),
+            "unpadded": value.rstrip("=").encode() if value.endswith("=") else value[:-1].encode(),
+            "url-safe alphabet": b"_" + value.encode()[1:],
+            "embedded space": value[:40].encode() + b" " + value[40:].encode(),
+            "trailing data": value.encode() + b"AAAA=",
+            "plain bytes": base64.b64encode(b"password=" + raw),
+        }.items():
+            with self.subTest(value=name):
+                self.assertFalse(sealed(rejected))
 
 
 if __name__ == "__main__":

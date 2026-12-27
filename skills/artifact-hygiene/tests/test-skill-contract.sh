@@ -40,6 +40,9 @@ for required in \
   '`block`' \
   '`policy.grade`' \
   '`suppressed`' \
+  '`sealedCiphertext`' \
+  'spec.encryptedData' \
+  'cannot prove that a value is encrypted' \
   'dependency lockfiles' \
   'reserved example domains' \
   'unpublished history only'; do
