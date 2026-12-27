@@ -23,7 +23,7 @@ line_of() {
 [[ -f "$SKILL" ]] || fail "missing reply-comments skill"
 
 for invariant in \
-    'version: "1.4.0"' \
+    'version: "1.4.1"' \
     'Skip outdated items unless the record has `needsClosure: true`' \
     'no longer `needsClosure`' \
     'without having been selected as `needsClosure`' \
@@ -120,7 +120,6 @@ done <<'EOF'
 gh-pr-conversation-comment.sh acme widgets 42 Fixed.
 gh-pr-reply-comment.sh acme widgets 42 101 Fixed.
 gh-pr-resolve-thread.sh THREAD_1
-gh-pr-review-threads.sh acme widgets 42
 gh-pr-comments.sh acme widgets 42
 EOF
 
