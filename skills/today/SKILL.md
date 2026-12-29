@@ -1,7 +1,7 @@
 ---
 name: today
 description: Read-only activity recap for today, the previous workday, or an explicit date/range across commits, PRs, Jira touches, and Beads; same-day mode adds current-session context.
-allowed-tools: "Read,Bash(~/.agents/skills/wrap-up/scripts/activity.sh:*),mcp__jira__jira_get"
+allowed-tools: "Read,Bash(~/.agents/skills/wrap-up/scripts/activity.sh:*),Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get"
 model-tier: economy
 model: sonnet
 effort: high
@@ -84,8 +84,7 @@ without a valid `DATE`; same-day current-session context can still render.
 ### Jira
 
 Read Jira through the shared [Jira read backends](../pr-status/references/read-backends.md): a
-**current user** read, then a **JQL search**. Neither has a helper yet, so both need an exposed Jira
-tool; with the generic adapter (`mcp__jira__jira_get`):
+**current user** read, then a **JQL search**. With the generic adapter (`mcp__jira__jira_get`):
 
 1. Fetch `/rest/api/3/myself` and project only `accountId`.
 2. Query `/rest/api/3/search/jql` using the helper's selected date:
@@ -98,12 +97,21 @@ Request fields `summary,status,issuetype,updated`, `maxResults: 100`, and projec
 status, type, and updated. Follow every `nextPageToken` with the same query until `isLast: true`
 or no next token; deduplicate by issue key. A repeated token or failed later page means partial
 coverage: keep earlier rows and report the gap, never call them complete.
+
+Without an exposed tool, run the shared Jira helper for both. It follows the pages; `isLast: false` is
+partial coverage and a failed page fails the whole search:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py current-user
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql '{the query above}' --fields summary,status,issuetype,updated --max 100
+```
+
 `updatedBy` supports day precision and an inclusive end date; equal endpoints select one day.
 Do not add an `updated` field bound: it represents only the latest update and can discard an issue
 touched during the selected range. Jira calendar days use the Jira account timezone, which may
 differ from the helper's local timezone; disclose that coverage distinction.
 This query covers changes, comments, and transitions, not issues that were only read.
-A missing tool or failed identity/first-page call makes Jira unavailable; continue with other sources.
+No usable backend or a failed identity/first-page call makes Jira unavailable; continue with other sources.
 
 ## Render
 

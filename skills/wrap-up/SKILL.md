@@ -1,7 +1,7 @@
 ---
 name: wrap-up
 description: Summarise session activity, artifact-hygiene coverage, and working-copy risks, then save a resume handoff. Reports tracker/settings drift without repairing it; new files auto-save, overwrites need confirmation. Run before leaving the client.
-allowed-tools: "Bash(~/.agents/skills/wrap-up/scripts/header.sh:*), Bash(~/.agents/skills/wrap-up/scripts/activity.sh:*), Bash(~/.agents/skills/wrap-up/scripts/multirepo.sh:*), Bash(~/.agents/skills/wrap-up/scripts/save-handoff.py:*), Bash(~/.agents/skills/landscape/scripts/working-copy.sh:*), Bash(~/.agents/skills/artifact-hygiene/scripts/artifact_hygiene.py:*), Read, AskUserQuestion, save_handoff, mcp__jira__jira_get"
+allowed-tools: "Bash(~/.agents/skills/wrap-up/scripts/header.sh:*), Bash(~/.agents/skills/wrap-up/scripts/activity.sh:*), Bash(~/.agents/skills/wrap-up/scripts/multirepo.sh:*), Bash(~/.agents/skills/wrap-up/scripts/save-handoff.py:*), Bash(~/.agents/skills/landscape/scripts/working-copy.sh:*), Bash(~/.agents/skills/artifact-hygiene/scripts/artifact_hygiene.py:*), Read, AskUserQuestion, save_handoff, Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -144,17 +144,29 @@ Skip the section entirely if all three arrays are empty.
 #### Jira tickets you touched today
 
 Query for tickets the current user updated since midnight (status transitions, comments, edits).
-This is a **JQL search** under the shared [Jira read backends](../pr-status/references/read-backends.md);
-it has no helper yet, so it needs an exposed Jira tool. With the generic adapter:
+Under the shared [Jira read backends](../pr-status/references/read-backends.md), read the **current
+user** for `{account-id}`, then run a **JQL search** with today's date as `{DATE}`. `updatedBy` is a
+function, not a field: `updatedBy = currentUser()` is invalid JQL. With the generic adapter:
 
 ```
 mcp__jira__jira_get
+  path: /rest/api/3/myself
+  jq: "{accountId: accountId}"
+
+mcp__jira__jira_get
   path: /rest/api/3/search/jql
   queryParams:
-    jql: updatedBy = currentUser() AND updated >= startOfDay() ORDER BY updated DESC
+    jql: issuekey IN updatedBy("{account-id}", "{DATE}", "{DATE}") ORDER BY updated DESC
     fields: summary,status,issuetype,updated
     maxResults: 20
   jq: issues[*].{key: key, summary: fields.summary, status: fields.status.name, type: fields.issuetype.name, updated: fields.updated}
+```
+
+Without an exposed tool, run the helper for both and read the same `fields` paths:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py current-user
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'issuekey IN updatedBy("{account-id}", "{DATE}", "{DATE}") ORDER BY updated DESC' --fields summary,status,issuetype,updated --max 20
 ```
 
 Render as a table only if non-empty:

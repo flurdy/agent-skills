@@ -1,7 +1,7 @@
 ---
 name: handoffs
 description: Browse and load current-repo or workspace-member handoffs, including pruned worktrees. Optional confirmed archiving and checkout recovery; loading alone never executes the saved task.
-allowed-tools: "Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/handoffs/scripts/archive.sh:*), Bash(python3 ~/.agents/skills/handoffs/scripts/retention.py:*), Bash(git worktree add:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git branch:*), Bash(git checkout:*), Read, AskUserQuestion, mcp__jira__jira_get"
+allowed-tools: "Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/handoffs/scripts/archive.sh:*), Bash(python3 ~/.agents/skills/handoffs/scripts/retention.py:*), Bash(git worktree add:*), Bash(git rev-parse:*), Bash(git status:*), Bash(git branch:*), Bash(git checkout:*), Read, AskUserQuestion, Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -101,7 +101,8 @@ renders the full table instead and can ignore them.
 `--check-branches`, only for rows without another done/stale/supersede signal that name a ticket),
 same batched status/resolution-date query for current-repo and workspace-member rows, and the same
 completion-aware retention helper. Clear both assisted flags on every Jira-Done row, retained or eligible. Skip silently if the search errors or no
-Jira reader is available under the shared [Jira read backends](../pr-status/references/read-backends.md).
+Jira reader is available under the shared [Jira read backends](../pr-status/references/read-backends.md)
+(an exposed tool, else `~/.agents/skills/pr-status/scripts/jira-read.py search`).
 
 ### 2a. Storage notice
 

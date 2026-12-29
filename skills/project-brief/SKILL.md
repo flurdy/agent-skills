@@ -169,12 +169,14 @@ date when known, otherwise stable key order.
 
 Read Jira through the shared [Jira read backends](../pr-status/references/read-backends.md). Fetch
 current issue fields in a batch where possible (an **issue fields** read, or one **JQL search** on
-`key in (...)`; neither has a helper yet): summary, description/acceptance criteria, status,
+`key in (...)`): summary, description/acceptance criteria, status,
 priority, assignee, parent, dependencies/links, due date, and updated timestamp. Fetch the newest
 discussion for at most the first ten included keys with the **newest comment** operation. Without
-a tool for it, run the helper once with those keys; each `error` entry is a failed lookup:
+a tool, run the helper once for each; an `error` entry is a failed lookup, and a key the search
+leaves out was not found or is not visible:
 
 ```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'key in (ABC-123, ABC-456)' --fields summary,description,status,priority,assignee,parent,issuelinks,duedate,updated
 ~/.agents/skills/pr-status/scripts/jira-read.py latest-comment ABC-123 ABC-456
 ```
 

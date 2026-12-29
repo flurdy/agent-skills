@@ -296,8 +296,7 @@ directory change explicit, not by hiding the handoff.
 network-/tool-light may skip it and let the PR/bead/supersede classification stand.
 
 **Gate — skip entirely unless _all_ of:** you ran with `--check-branches`, a Jira reader can run
-the **JQL search** below under the shared [Jira read backends](../pr-status/references/read-backends.md)
-(no helper yet, so this needs an exposed Jira tool), and there is at least one current-repo or workspace-member row with no existing
+the **JQL search** below under the shared [Jira read backends](../pr-status/references/read-backends.md), and there is at least one current-repo or workspace-member row with no existing
 done/stale/supersede signal, no open PR, **and** a non-`—` `{jira-field}`. A recent completed row can also have empty `archive-class`, so do not
 use that field alone as the live-row test. If none qualify, do nothing.
 
@@ -318,6 +317,13 @@ mcp__jira__jira_get
 ```
 
 Use the available Jira search tool for this same field set; collect all pages before promotion.
+Without one, run the helper. Its output is the `{issues: [...]}` input described below; promote nothing
+when it is an `error` or `isLast` is false:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'key in (ABC-123, ABC-456) AND statusCategory = Done' --fields status,resolutiondate --max 100
+```
+
 Jira's `Done` status category covers Done / Closed / Resolved / Won't Do across workflow variants.
 For each qualifying row, pass the returned `{issues: [...]}` JSON on stdin to the shared helper:
 

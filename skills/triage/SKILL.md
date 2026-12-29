@@ -1,7 +1,7 @@
 ---
 name: triage
 description: "Create/refine beads from requests or Jira; assess partially completed beads waiting on verification, cache expiry or manual actions via --remaining. Propose independent follow-ups or dated snoozes with exact approval; never auto-close."
-allowed-tools: "Read,Bash(bd -C * close:*),Bash(bd -C * create:*),Bash(bd -C * dep:*),Bash(bd -C * defer:*),Bash(bd -C * list:*),Bash(bd -C * search:*),Bash(bd -C * show:*),Bash(bd -C * update:*),Bash(~/.agents/skills/next/scripts/next-select resolve:*),Bash(~/.agents/skills/next/scripts/next-select stores:*),Bash(~/.agents/skills/plan-to-backlog/scripts/sha256-stdin.sh:*),Grep,Glob,Task,AskUserQuestion"
+allowed-tools: "Read,Bash(bd -C * close:*),Bash(bd -C * create:*),Bash(bd -C * dep:*),Bash(bd -C * defer:*),Bash(bd -C * list:*),Bash(bd -C * search:*),Bash(bd -C * show:*),Bash(bd -C * update:*),Bash(~/.agents/skills/next/scripts/next-select resolve:*),Bash(~/.agents/skills/next/scripts/next-select stores:*),Bash(~/.agents/skills/plan-to-backlog/scripts/sha256-stdin.sh:*),Grep,Glob,Task,AskUserQuestion,Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*)"
 model-tier: standard
 model: opus
 effort: high
@@ -183,13 +183,17 @@ When invoked:
    and so cannot collide. Shape only *gates* the check — resolution decides.
 
 2. **If Jira ticket detected**, look up the ticket as an **issue fields** read under the shared
-   [Jira read backends](../pr-status/references/read-backends.md). It has no helper yet: without an
-   exposed Jira tool the lookup is unavailable, so say so and create nothing from a guessed ticket.
+   [Jira read backends](../pr-status/references/read-backends.md). When neither backend answers, the
+   lookup is unavailable: say so and create nothing from a guessed ticket.
    With the generic adapter:
    ```
    mcp__jira__jira_get with:
      path: /rest/api/3/issue/{ticketNumber}
      jq: "{key: key, summary: fields.summary, type: fields.issuetype.name, description: fields.description}"
+   ```
+   Without an exposed tool, run the helper:
+   ```bash
+   ~/.agents/skills/pr-status/scripts/jira-read.py issue {ticketNumber} --fields summary,issuetype,description
    ```
 
    Map the Jira issue type to bead type:

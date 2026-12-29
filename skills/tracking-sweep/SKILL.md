@@ -1,7 +1,7 @@
 ---
 name: tracking-sweep
 description: Portfolio-wide drift sweep across Jira, beads, and GitHub PRs — flags status drift, orphan work, parent-moved beads, and stale items. Read-only; use for a "where is everything" reconciliation, unlike /landscape's passive snapshot.
-allowed-tools: "Bash(git rev-parse:*), Bash(~/.agents/skills/next/scripts/next-select:*), Bash(bd -C * list --readonly:*), Bash(bd -C * stale --readonly:*), Bash(bd -C * orphans --readonly:*), Bash(date:*), Bash(grep:*), Bash(awk:*), Bash(sort:*), Bash(uniq:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/tracking-sweep/scripts/gh-pr-per-ticket.sh:*), mcp__jira__jira_get"
+allowed-tools: "Bash(git rev-parse:*), Bash(~/.agents/skills/next/scripts/next-select:*), Bash(bd -C * list --readonly:*), Bash(bd -C * stale --readonly:*), Bash(bd -C * orphans --readonly:*), Bash(date:*), Bash(grep:*), Bash(awk:*), Bash(sort:*), Bash(uniq:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-closed.sh:*), Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*), Bash(~/.agents/skills/tracking-sweep/scripts/gh-pr-per-ticket.sh:*), Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -39,8 +39,7 @@ Run sections 1–3 in parallel (independent data fetches). Sections 4+ are seque
 ### 1. Fetch Jira tickets
 
 Tickets assigned to current user, not Done, read as a **JQL search** under the shared
-[Jira read backends](../pr-status/references/read-backends.md) (no helper yet, so it needs an exposed
-Jira tool). Include the sprint custom field (`customfield_10020`) — the table both displays it and orders by it:
+[Jira read backends](../pr-status/references/read-backends.md). Include the sprint custom field (`customfield_10020`) — the table both displays it and orders by it:
 
 ```
 mcp__jira__jira_get
@@ -50,6 +49,12 @@ mcp__jira__jira_get
     fields: summary,status,issuetype,priority,updated,parent,resolution,customfield_10020
     maxResults: 50
   jq: issues[*].{key: key, summary: fields.summary, status: fields.status.name, type: fields.issuetype.name, priority: fields.priority.name, updated: fields.updated, parent: fields.parent.key, sprint: fields.customfield_10020}
+```
+
+Without an exposed tool, run the helper with the same query, here and for the epic's children below:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC' --fields summary,status,issuetype,priority,updated,parent,resolution,customfield_10020 --max 50
 ```
 
 The `sprint` field is an array of sprint objects. For each ticket extract the **active** sprint's name (first entry where `state == "active"`), else the most recent. Empty/null → `—` (no sprint — usually backlog).
@@ -290,6 +295,6 @@ Only when coverage is complete and there are no drift findings or parking remind
 
 ## Failure modes
 
-- **No Jira reader** (no exposed Jira tool; these searches have no helper yet): skip Rules A and the parking-suppression check that depends on it. Render `_No Jira reader is available — skipping Jira drift checks._`. Beads and PR drift checks still run.
+- **No Jira reader** (no exposed Jira tool, and the helper reports `unavailable`): skip Rules A and the parking-suppression check that depends on it. Render `_No Jira reader is available — skipping Jira drift checks._`. Beads and PR drift checks still run.
 - **Unavailable Beads data**: disclose the gap. Skip findings that need missing data, including claims of no active or deferred work; independent checks can still run.
 - **Not in a git repo / no `gh`**: skip Rule B and PR-related parts of Rule A. Run Jira+beads checks only.

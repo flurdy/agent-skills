@@ -1,7 +1,7 @@
 ---
 name: outstanding-work
 description: Ticket-scoped, read-only status dashboard that shows blockers, unmet requirements, verification evidence, working-copy state, tracking drift, and concrete untracked follow-ups.
-allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(*/outstanding-work/scripts/collect.sh:*),Bash(date:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch --show-current:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh search prs:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(bd -C * show:*),Bash(bd -C * list:*),Bash(make test:*),Bash(make check:*),Bash(make lint:*),Bash(npm test:*),Bash(npm run test:*),Bash(npm run lint:*),Bash(npm run typecheck:*),mcp__jira__jira_get"
+allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(*/outstanding-work/scripts/collect.sh:*),Bash(date:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git branch --show-current:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh search prs:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(bd -C * show:*),Bash(bd -C * list:*),Bash(make test:*),Bash(make check:*),Bash(make lint:*),Bash(npm test:*),Bash(npm run test:*),Bash(npm run lint:*),Bash(npm run typecheck:*),Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -148,7 +148,8 @@ For the selected logical ticket, gather whichever records exist:
 - full bead details, status, dependencies, parent/children, and acceptance criteria;
 - Jira summary, description/acceptance criteria, status, priority, assignee, and links, as an
   **issue fields** read under the shared [Jira read backends](../pr-status/references/read-backends.md)
-  (no helper yet; without an exposed tool Jira is unavailable);
+  (without an exposed tool,
+  `~/.agents/skills/pr-status/scripts/jira-read.py issue ABC-123 --fields summary,description,status,priority,assignee,issuelinks`);
 - a current/open PR and its head/base/SHA, or a best-effort current-repository PR search for the
   explicit key when the checked-out branch is unrelated.
 

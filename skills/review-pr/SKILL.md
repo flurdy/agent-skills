@@ -1,7 +1,7 @@
 ---
 name: review-pr
 description: Review a repository-qualified pull request at an immutable head, compare it with Jira requirements, and return a read-only verdict with explicit evidence completeness.
-allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-snapshot.py:*),mcp__jira__jira_get,AskUserQuestion"
+allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/review-pr/scripts/gh-pr-snapshot.py:*),Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get,AskUserQuestion"
 model-tier: premium
 model: opus
 effort: xhigh
@@ -158,8 +158,10 @@ Find the first Jira key in title, body, or head branch using `[A-Z][A-Z0-9]{1,9}
 - No key: record `jira.status: not-linked` and continue without an AC checklist.
 - Key found and lookup succeeds: extract summary, description, status, issue type, and acceptance
   criteria with an **issue fields** read under the shared
-  [Jira read backends](../pr-status/references/read-backends.md).
-- Key found but Jira is unavailable (including no exposed reader; there is no helper yet), malformed, or missing the acceptance field: record
+  [Jira read backends](../pr-status/references/read-backends.md). Without an exposed tool, run
+  `~/.agents/skills/pr-status/scripts/jira-read.py issue ABC-123 --fields summary,description,status,issuetype`,
+  adding the site's acceptance-criteria field ID when known.
+- Key found but Jira is unavailable (no exposed reader and no helper answer), malformed, or missing the acceptance field: record
   `jira.status: unavailable`, include the error, and never claim requirements are satisfied.
 
 Do not use any Jira mutation tool.

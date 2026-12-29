@@ -3,7 +3,7 @@ name: next
 description: >
   Rank ready beads across validated workspace stores or one local store.
   List read-only, or claim one selected bead, show its details, and continue into its work.
-allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * && bd --sandbox dolt start),Bash(~/.agents/skills/next/scripts/next-bd:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(~/.agents/skills/handoffs/scripts/list.sh:*),AskUserQuestion,mcp__jira__jira_get,next_safe"
+allowed-tools: "Read,Bash(bd list:*),Bash(bd ready:*),Bash(bd show:*),Bash(cd * && bd --sandbox dolt start),Bash(~/.agents/skills/next/scripts/next-bd:*),Bash(~/.agents/skills/next/scripts/next-select:*),Bash(~/.agents/skills/handoffs/scripts/list.sh:*),AskUserQuestion,Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get,next_safe"
 model-tier: economy
 model: sonnet
 effort: high
@@ -858,8 +858,7 @@ For each bead, scan `title` for the first match of `[A-Z]+-\d+`. If no match, th
 ### Step 3 — Batch Jira lookup
 
 If any keys were found, run one **JQL search** under the shared
-[Jira read backends](../pr-status/references/read-backends.md); it has no helper yet, so it needs an
-exposed Jira tool. `customfield_10020` is Jira Cloud's sprint field. With the generic adapter:
+[Jira read backends](../pr-status/references/read-backends.md). `customfield_10020` is Jira Cloud's sprint field. With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -869,6 +868,12 @@ mcp__jira__jira_get
     fields: summary,status,issuetype,priority,customfield_10020
     maxResults: 100
   jq: issues[*].{key: key, status: fields.status.name, type: fields.issuetype.name, jiraPriority: fields.priority.name, sprint: fields.customfield_10020}
+```
+
+Without an exposed tool, run the helper and read the same `fields` paths:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'key in (ABC-123, ABC-456)' --fields summary,status,issuetype,priority,customfield_10020 --max 100
 ```
 
 For each ticket's `sprint` array, pick the **active** sprint (first with `state=="active"`); else the earliest **future** sprint (lowest `startDate` with `state=="future"`); else treat as no-sprint.

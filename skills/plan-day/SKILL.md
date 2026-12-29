@@ -1,7 +1,7 @@
 ---
 name: plan-day
 description: Render today's plan from a My PA workspace — ranked Jira, Trello, Beads and Thoughtbox items assigned to work, project-session, evening or skip blocks, flagged when delegable to an unattended agent session, written to a dated ephemeral plan file.
-allowed-tools: "Read, Bash(date:*), Bash(python3 ~/.agents/skills/plan-day/scripts/plan_day.py:*), mcp__jira__jira_get"
+allowed-tools: "Read, Bash(date:*), Bash(python3 ~/.agents/skills/plan-day/scripts/plan_day.py:*), Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -81,8 +81,8 @@ python3 ~/.agents/skills/plan-day/scripts/plan_day.py validate .artifacts/plan-d
      keeps Inbox thoughts only, at `priority.thoughtbox_default`. Members without a context are
      diagnostics, never failures; a missing `thoughtbox` CLI fails the whole source closed.
    - **jira** cannot be fetched from a script. It is a **JQL search** under the shared
-     [Jira read backends](../pr-status/references/read-backends.md) and has no helper yet, so it
-     needs an exposed Jira tool; without one the source stays missing. For each `[[clients]]` entry
+     [Jira read backends](../pr-status/references/read-backends.md); when neither backend can run it
+     the source stays missing. For each `[[clients]]` entry
      with a `jira` table, run the search and save the raw response (`issues` with `key` and
      `fields`) verbatim as the `--input` file, then normalise. With the generic adapter:
 
@@ -93,6 +93,13 @@ python3 ~/.agents/skills/plan-day/scripts/plan_day.py validate .artifacts/plan-d
          jql: assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, updated DESC
          fields: summary,status,priority,duedate
          maxResults: 50
+     ```
+
+     Without an exposed tool, save the helper's output instead; it has the same shape. Never save an
+     `error` object as the input:
+
+     ```bash
+     ~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, updated DESC' --fields summary,status,priority,duedate --max 50
      ```
 
      Priority names map through `priority.jira`; an unmapped name fails closed so the mapping is

@@ -1,7 +1,7 @@
 ---
 name: handoffs-tidy
 description: "Review handoffs for confirmed archiving: superseded, done or stale candidates, plus separate assisted review of old/uncertain rows. Age alone never proves completion. Archives files, never deletes or resumes work."
-allowed-tools: "Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/handoffs/scripts/archive.sh:*), Bash(python3 ~/.agents/skills/handoffs/scripts/retention.py:*), Read, AskUserQuestion, mcp__jira__jira_get"
+allowed-tools: "Bash(~/.agents/skills/handoffs/scripts/list.sh:*), Bash(~/.agents/skills/handoffs/scripts/archive.sh:*), Bash(python3 ~/.agents/skills/handoffs/scripts/retention.py:*), Read, AskUserQuestion, Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*), mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: medium
@@ -97,7 +97,8 @@ Follow REFERENCE §Jira-Done for qualifying current-repo and workspace-member ro
 Use its shared retention helper and clear both assisted flags on every Done row, even when retained. This catches
 handoffs whose *only* finished signal is a closed ticket (no merged PR, no closed beads). It's gated
 exactly as REFERENCE describes and degrades silently when no Jira reader is available under the shared
-[Jira read backends](../pr-status/references/read-backends.md) — skip it freely
+[Jira read backends](../pr-status/references/read-backends.md) (an exposed tool, else
+`~/.agents/skills/pr-status/scripts/jira-read.py search`) — skip it freely
 if you want to stay network-light; PR/bead/branch/supersede classification still stands.
 
 ### 4. Present the candidates

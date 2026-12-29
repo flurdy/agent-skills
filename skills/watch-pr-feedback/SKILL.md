@@ -4,7 +4,7 @@ description: >
   Watch the user's open GitHub PRs for normalized feedback, validate each new or edited
   actionable item once, and render a bounded decision queue. Read-only by default; attended
   mode pauses only when the queue needs acknowledgment.
-allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/watch-telemetry/scripts/watch_telemetry.py record:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-checkout.py:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(date:*),mcp__jira__jira_get,AskUserQuestion"
+allowed-tools: "Read,Grep,Glob,Bash(~/.agents/skills/watch-telemetry/scripts/watch_telemetry.py record:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-list-open.sh:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-details.sh:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-feedback.py:*),Bash(~/.agents/skills/pr-status/scripts/gh-pr-checkout.py:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(date:*),Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get,AskUserQuestion"
 model-tier: standard
 model: sonnet
 effort: high
@@ -332,7 +332,8 @@ After reading the body, suppress informational/non-actionable content; for remai
 2. The PR diff and referenced path/line.
 3. Linked requirements from the PR body and available project documentation, with linked Jira
    issues read as **issue fields** under the shared
-   [Jira read backends](../pr-status/references/read-backends.md); an unavailable read is a gap, not an
+   [Jira read backends](../pr-status/references/read-backends.md) (without an exposed tool,
+   `~/.agents/skills/pr-status/scripts/jira-read.py issue ABC-123 --fields summary,description,status`); an unavailable read is a gap, not an
    absence of requirements.
 4. Relevant implementation and existing tests from a matching clean checkout when one is already
    available. Resolve it once per repository/head only through:

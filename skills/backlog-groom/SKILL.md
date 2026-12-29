@@ -1,7 +1,7 @@
 ---
 name: backlog-groom
 description: "Auto-detects workspace unfinished backlogs across unique stores; otherwise local open beads. Flags thin prose, missing labels, drift, lifecycle and duplicates. Report-only; mutations need approval, destructive ones individually."
-allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/scripts/next-select stores:*),Bash(~/.agents/skills/next/scripts/next-select resolve:*),Bash(bd -C * status:*),Bash(bd -C * list:*),Bash(bd -C * show:*),Bash(bd -C * comments:*),Bash(bd -C * lint:*),Bash(bd -C * stale:*),Bash(bd -C * find-duplicates:*),Bash(bd -C * children:*),Bash(bd -C * epic:*),Bash(bd -C * label:*),Bash(bd -C * priority:*),Bash(bd -C * update:*),Bash(bd -C * note:*),Bash(bd -C * close:*),Bash(bd -C * supersede:*),Bash(bd -C * dep:*),mcp__jira__jira_get"
+allowed-tools: "Read,Grep,Glob,AskUserQuestion,Bash(~/.agents/skills/next/scripts/next-select stores:*),Bash(~/.agents/skills/next/scripts/next-select resolve:*),Bash(bd -C * status:*),Bash(bd -C * list:*),Bash(bd -C * show:*),Bash(bd -C * comments:*),Bash(bd -C * lint:*),Bash(bd -C * stale:*),Bash(bd -C * find-duplicates:*),Bash(bd -C * children:*),Bash(bd -C * epic:*),Bash(bd -C * label:*),Bash(bd -C * priority:*),Bash(bd -C * update:*),Bash(bd -C * note:*),Bash(bd -C * close:*),Bash(bd -C * supersede:*),Bash(bd -C * dep:*),Bash(~/.agents/skills/pr-status/scripts/jira-read.py:*),mcp__jira__jira_get"
 model-tier: standard
 model: sonnet
 effort: high
@@ -221,7 +221,7 @@ bd -C <directory> list --readonly --status=<statuses> -l trello -n 0 --json
 
 Then:
 
-- **Jira-dominant regime** (most selected beads are jira-linked — typical of Jira-managed projects, where nearly every bead maps to a ticket): an **unlinked** bead is a genuine anomaly → `⚠️` "No Jira link in a Jira-tracked backlog — create/link a ticket via `/tracking-sweep`." Optionally verify a referenced key still exists / isn't Done (an **issue fields** read under the shared [Jira read backends](../pr-status/references/read-backends.md); no helper yet):
+- **Jira-dominant regime** (most selected beads are jira-linked — typical of Jira-managed projects, where nearly every bead maps to a ticket): an **unlinked** bead is a genuine anomaly → `⚠️` "No Jira link in a Jira-tracked backlog — create/link a ticket via `/tracking-sweep`." Optionally verify a referenced key still exists / isn't Done (an **issue fields** read under the shared [Jira read backends](../pr-status/references/read-backends.md); without an exposed tool, `~/.agents/skills/pr-status/scripts/jira-read.py issue ABC-123 --fields status`):
   ```
   mcp__jira__jira_get  path: /rest/api/3/issue/{KEY}  jq: "{status: fields.status.name}"
   ```

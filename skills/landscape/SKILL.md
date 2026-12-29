@@ -117,8 +117,7 @@ If the weekday is Monday, add a subtitle: `_Monday — extra catch-up across the
 ### 1. 📋 Jira — assigned to you
 
 Query Jira for open tickets assigned to the current user, including sprint membership. The sprint field is the Jira Cloud default custom field `customfield_10020`. This is a **JQL search**
-under the shared [Jira read backends](../pr-status/references/read-backends.md); it has no helper yet,
-so it needs an exposed Jira tool. With the generic adapter:
+under the shared [Jira read backends](../pr-status/references/read-backends.md). With the generic adapter:
 
 ```
 mcp__jira__jira_get
@@ -128,6 +127,12 @@ mcp__jira__jira_get
     fields: summary,status,priority,issuetype,updated,customfield_10020
     maxResults: 20
   jq: issues[*].{key: key, summary: fields.summary, type: fields.issuetype.name, status: fields.status.name, priority: fields.priority.name, updated: fields.updated, sprint: fields.customfield_10020}
+```
+
+Without an exposed tool, run the helper and read the same `fields` paths:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'assignee = currentUser() AND statusCategory != Done ORDER BY cf[10020] ASC, priority DESC, updated DESC' --fields summary,status,priority,issuetype,updated,customfield_10020 --max 20
 ```
 
 The `sprint` field is an array of sprint objects. Extract the **active** sprint's name (first sprint where `state == "active"`), or the most recent if none are active. If the array is empty or null, show `—` (ticket not in a sprint — possibly backlog).
@@ -336,6 +341,12 @@ mcp__jira__jira_get
     fields: summary,status,issuetype,priority,customfield_10020
     maxResults: 50
   jq: issues[*].{key: key, status: fields.status.name, sprint: fields.customfield_10020}
+```
+
+Without an exposed tool, run the helper:
+
+```bash
+~/.agents/skills/pr-status/scripts/jira-read.py search --jql 'key in (ABC-123, ABC-456)' --fields summary,status,issuetype,priority,customfield_10020 --max 50
 ```
 
 For each ticket's `sprint` array, pick the **active** sprint (first with `state=="active"`). If none active, pick the earliest **future** sprint (lowest `startDate` with `state=="future"`). If neither, treat as no-sprint.
@@ -554,7 +565,7 @@ Single sentence. Pick one action — don't list a menu.
 Each block is independent — a failure in one must not prevent the others from rendering.
 
 - **Not in a git repo**: skip the Working-copy block, print `_Not in a git repository._` in its place.
-- **No Jira reader** (no exposed Jira tool; its searches have no helper yet): skip the Jira block, print `_No Jira reader is available in this session._`.
+- **No Jira reader** (no exposed Jira tool, and the helper reports `unavailable`): skip the Jira block, print `_No Jira reader is available in this session._`.
 - **gh not authenticated**: skip the PR block, print `_GitHub CLI not authenticated (run \`gh auth login\`)._`; the review-requests block renders its unavailable line.
 - **No beads in repo**: skip the Beads block, print `_No beads in this repo._`.
 - **Beads collector fails** (`STATUS=UNAVAILABLE`): skip the Beads block, print `_Beads unavailable: {error}._`.
