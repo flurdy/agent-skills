@@ -1,0 +1,16 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "data": {
+      "queries": [
+        {
+          "errors": [
+            "Field 'nosuchfield' does not exist or you do not have permission to view it."
+          ],
+          "query": "nosuchfield = 1"
+        }
+      ]
+    },
+    "status": "success"
+  }
+}

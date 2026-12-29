@@ -1,0 +1,11 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "data": {
+      "key": "ABC-1",
+      "self": "https://example.atlassian.net/rest/api/2/<path>",
+      "summary": "<summary>"
+    },
+    "status": "success"
+  }
+}

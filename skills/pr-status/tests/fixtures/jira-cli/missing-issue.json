@@ -2,7 +2,7 @@
   "exit_code": 4,
   "stdout": {
     "status": "error",
-    "error_code": "<error_code>",
+    "error_code": "NOT_FOUND",
     "error_message": "<error_message>",
     "retryable": false,
     "suggestions": [

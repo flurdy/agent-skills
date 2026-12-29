@@ -1,0 +1,27 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "data": {
+      "queries": [
+        {
+          "query": "assignee = currentUser()",
+          "structure": {
+            "where": {
+              "field": {
+                "encodedName": "assignee",
+                "name": "assignee"
+              },
+              "operand": {
+                "arguments": [],
+                "encodedOperand": "currentUser()",
+                "function": "currentUser"
+              },
+              "operator": "="
+            }
+          }
+        }
+      ]
+    },
+    "status": "success"
+  }
+}

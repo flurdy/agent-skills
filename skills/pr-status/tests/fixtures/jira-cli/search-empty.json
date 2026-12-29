@@ -1,0 +1,12 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "data": [],
+    "metadata": {
+      "command": "<command>",
+      "count": 0,
+      "has_more": false
+    },
+    "status": "success"
+  }
+}

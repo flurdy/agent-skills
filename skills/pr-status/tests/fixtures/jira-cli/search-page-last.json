@@ -1,0 +1,112 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "data": [
+      {
+        "assignee": {
+          "accountId": "account-1",
+          "accountType": "atlassian",
+          "active": true,
+          "avatarUrls": {
+            "48x48": "<url>"
+          },
+          "displayName": "Jane Doe",
+          "emailAddress": "jane@example.invalid",
+          "self": "https://example.atlassian.net/rest/api/2/<path>",
+          "timeZone": "<timeZone>"
+        },
+        "customfield_10020": [
+          {
+            "boardId": 1,
+            "endDate": "2026-01-05T09:00:00.000Z",
+            "goal": "",
+            "id": 1,
+            "name": "<name>",
+            "startDate": "2026-01-05T09:00:00.000Z",
+            "state": "active"
+          }
+        ],
+        "duedate": null,
+        "expand": "<expand>",
+        "id": "<id>",
+        "issuetype": {
+          "avatarId": 1,
+          "description": "<description>",
+          "hierarchyLevel": 1,
+          "iconUrl": "<url>",
+          "id": "<id>",
+          "name": "<name>",
+          "self": "https://example.atlassian.net/rest/api/2/<path>",
+          "subtask": false
+        },
+        "key": "ABC-4",
+        "parent": {
+          "fields": {
+            "issuetype": {
+              "description": "<description>",
+              "hierarchyLevel": 1,
+              "iconUrl": "<url>",
+              "id": "<id>",
+              "name": "<name>",
+              "self": "https://example.atlassian.net/rest/api/2/<path>",
+              "subtask": false
+            },
+            "priority": {
+              "iconUrl": "<url>",
+              "id": "<id>",
+              "name": "<name>",
+              "self": "https://example.atlassian.net/rest/api/2/<path>"
+            },
+            "status": {
+              "description": "<description>",
+              "iconUrl": "<url>",
+              "id": "<id>",
+              "name": "<name>",
+              "self": "https://example.atlassian.net/rest/api/2/<path>",
+              "statusCategory": {
+                "colorName": "<colorName>",
+                "id": 1,
+                "key": "new",
+                "name": "<name>",
+                "self": "https://example.atlassian.net/rest/api/2/<path>"
+              }
+            },
+            "summary": "<summary>"
+          },
+          "id": "<id>",
+          "key": "ABC-2",
+          "self": "https://example.atlassian.net/rest/api/2/<path>"
+        },
+        "priority": {
+          "iconUrl": "<url>",
+          "id": "<id>",
+          "name": "<name>",
+          "self": "https://example.atlassian.net/rest/api/2/<path>"
+        },
+        "self": "https://example.atlassian.net/rest/api/2/<path>",
+        "status": {
+          "description": "<description>",
+          "iconUrl": "<url>",
+          "id": "<id>",
+          "name": "<name>",
+          "self": "https://example.atlassian.net/rest/api/2/<path>",
+          "statusCategory": {
+            "colorName": "<colorName>",
+            "id": 1,
+            "key": "done",
+            "name": "<name>",
+            "self": "https://example.atlassian.net/rest/api/2/<path>"
+          }
+        },
+        "summary": "<summary>",
+        "updated": "2026-01-02T10:00:00.000+0000"
+      }
+    ],
+    "metadata": {
+      "command": "<command>",
+      "count": 1,
+      "has_more": false
+    },
+    "status": "success"
+  }
+}
